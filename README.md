@@ -13,6 +13,9 @@ Features:
 * ID3 tag support (starting with ver. 1.1);
 * volume controls via menu or hardware keys (starting with ver. 1.1);
 * in-app help (starting with ver. 1.2);
-* touchscreen support (starting with ver. 1.2).
+* touchscreen support (starting with ver. 1.2);
+* a high-performance built-in file manager on top of the UI system (starting with ver. 1.2);
+an alternative glassy UI with transparency effects and programmatically drawn icons (starting with ver. 1.3, see also https://github.com/STACORP/gradtest-vxp);
+a "memory profiler" (starting with ver. 1.3).
 
 ![](./resources/Снимок%20экрана%202026-12-14%20210335.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210351.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210412.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210440.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210458.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210520.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210537.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210556.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210740.png)
