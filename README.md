@@ -14,3 +14,5 @@ Features:
 * volume controls via menu or hardware keys (starting with ver. 1.1);
 * in-app help (starting with ver. 1.2);
 * touchscreen support (starting with ver. 1.2).
+
+![](./resources/Снимок%20экрана%202026-12-14%20210335.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210351.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210412.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210440.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210458.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210520.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210537.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210556.jpg) ![](./resources/Снимок%20экрана%202026-12-14%20210740.png)
