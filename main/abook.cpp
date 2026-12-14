@@ -1,5 +1,5 @@
 // ============================================================================
-// Application: MRE Professional Audio Suite (Ver. 1.2 - Modular)
+// Application: MRE Professional Audio Suite (Ver. 1.3)
 // Target: MediaTek MRE 2.0 / 2.5 / 3.0 (C/C++ Runtime)
 // ============================================================================
 
@@ -104,7 +104,7 @@ struct Theme {
     vm_graphic_color softkey_bg, softkey_text, popup_bg, popup_border;
 };
 
-static const Theme g_themes[THEME_COUNT] = {
+static const Theme g_classic_theme_presets[THEME_COUNT] = {
     { "Basic Light",
       make_color(224,226,232), make_color(185,192,204), make_color(15,15,15),
       make_color(25,25,25), make_color(0,128,45), make_color(150,255,165),
@@ -140,6 +140,62 @@ static const Theme g_themes[THEME_COUNT] = {
       make_color(255,205,130), make_color(255,240,40), make_color(160,255,140),
       make_color(150,72,0), make_color(255,255,255), make_color(64,28,0), make_color(255,230,60),
       make_color(52,22,0), make_color(255,225,100), make_color(66,30,0), make_color(205,108,15) }
+};
+
+enum UIEngineID {
+    ENGINE_CLASSIC = 0,
+    ENGINE_GLASS   = 1
+};
+
+#define GLASS_THEME_COUNT 5
+
+struct GlassTheme {
+    const char* name;
+    VMUINT8 bg_top[3];
+    VMUINT8 bg_bot[3];
+    VMUINT8 glass_dark[3];
+    VMUINT8 spec_hi[3];
+    VMUINT8 sel_top[3];
+    VMUINT8 sel_bot[3];
+    VMUINT8 accent[3];
+    VMUINT8 text_norm[3];
+    VMUINT8 text_muted[3];
+    VMUINT8 text_playing[3];
+};
+
+static const GlassTheme g_glass_theme_presets[GLASS_THEME_COUNT] = {
+    { "Midnight Champagne",
+      {14,24,44}, {28,72,94}, {8,14,24}, {225,240,255},
+      {255,242,200}, {195,162,95}, {120,215,255},
+      {220,232,244}, {145,180,205}, {110,255,165} },
+    { "Arctic Sapphire",
+      {10,28,62}, {36,104,148}, {6,18,38}, {235,248,255},
+      {190,235,255}, {75,155,225}, {140,235,255},
+      {225,242,255}, {150,195,225}, {140,255,215} },
+    { "Emerald Mist",
+      {10,36,28}, {26,92,68}, {6,22,16}, {220,255,238},
+      {210,255,220}, {70,175,120}, {100,245,175},
+      {215,242,228}, {140,195,165}, {255,235,120} },
+    { "Crimson Velvet",
+      {38,10,20}, {96,24,46}, {22,6,12}, {255,225,235},
+      {255,215,225}, {185,52,88}, {255,145,175},
+      {242,218,226}, {195,145,162}, {255,230,130} },
+    { "Obsidian Amber",
+      {22,18,14}, {74,52,24}, {12,10,8}, {255,240,210},
+      {255,235,175}, {205,135,38}, {255,195,85},
+      {238,226,208}, {185,165,135}, {155,255,140} }
+};
+
+struct ClassicEngineState {
+    Theme themes[THEME_COUNT];
+};
+
+struct GlassEngineState {
+    GlassTheme themes[GLASS_THEME_COUNT];
+    VMUINT16* fb;
+    VMUINT16* bg_cache;
+    int cached_theme;
+    bool bg_cache_tried;
 };
 
 // ============================================================================
@@ -216,6 +272,7 @@ struct KaraokeState {
     int ss_frame;
     StarPoint ss_stars[24];
     int ss_eq_heights[16];
+    int ss_eq_targets[16];
     int ss_orb_x, ss_orb_y, ss_orb_dx, ss_orb_dy;
     int ss_rain_y[20];
     int ss_snow_x[4][36];
@@ -278,14 +335,14 @@ enum AppUIMode {
     MODE_HELP_INDEX,
     MODE_HELP_READER,
     MODE_FILE_TAGS,
+    MODE_MEM_PROFILER,
     MODE_POPUP_CONFIRM_EXIT,
     MODE_POPUP_ABOUT,
     MODE_POPUP_ERROR
 };
 
 #define MENU_ITEM_COUNT          7
-#define MODES_MENU_ITEM_COUNT    3
-#define SETTINGS_MENU_ITEM_COUNT 10
+#define MODES_MENU_ITEM_COUNT    4
 #define FOLDER_OPT_ITEM_COUNT    4
 #define HELP_TOPIC_COUNT         6
 
@@ -301,16 +358,16 @@ static const HelpArticle g_help_articles[HELP_TOPIC_COUNT] = {
         "Open {Modes > Karaoke Mode} from Options. When a song plays, the app auto-loads {<trackname>.lrc} from the track's folder.\n\n{Manual Pick:} Press {LSK (Pick LRC)} inside Karaoke to select a .lrc file, return to Auto-Match, or clear lyrics.\n\n{LRC Features:} [mm:ss.xx], multi-timestamps, UTF-8, [offset:], and {<mm:ss.xx>} word highlighting.\n\n{Karaoke Keys:}\n- {Left/Right:} Switch Screensaver (Lyrics Only, Starfield, Equalizer, Bouncing Orb, Digital Rain, Bokeh Snow)\n- {Up/Down:} Nudge timing +/-500ms\n- {OK:} Play/Pause | {* / #:} Prev/Next"
     },
     {
-        "3. Modes: Folder & ID3",
-        "{Play from Folder:} Browse any folder or drive ([Phone], [Card], [App Folder]). Press {OK} on a folder to open it, or {LSK (Options)} for:\n- {Open:} Enter subfolder / go up\n- {Choose:} Load tracks in folder\n- {Choose with all subfolders:} Load folder & subfolders recursively\n- {Cancel:} Close popup\n\n{ID3 Tags:} Toggle in {Modes}, press {Left} in Tracklist, or tap {[ID3]}. Reads ID3v1/v2 (Title, Artist, Album, Year, Track #). Use {File Tags} in Options to inspect metadata."
+        "3. Modes: Folder, ID3 & RAM",
+        "{Play from Folder:} Browse any folder or drive ([Phone], [Card], [App Folder]). Press {OK} on a folder to open it, or {LSK (Options)} for:\n- {Open:} Enter subfolder / go up\n- {Choose:} Load tracks in folder\n- {Choose with all subfolders:} Load folder & subfolders recursively\n- {Cancel:} Close popup\n\n{ID3 Tags:} Toggle in {Modes}, press {Left} in Tracklist, or tap {ID3}. Reads ID3v1/v2 (Title, Artist, Album, Year, Track #). Use {File Tags} in Options to inspect metadata.\n\n{Memory Profiler:} In {Modes}, displays calculated heap usage by subsystem (Tracks, ID3 Cache, UI Engine, Glass BG Cache, Audio Buffer, Screen Layer) and runs a non-destructive probe to measure largest free contiguous heap."
     },
     {
         "4. Volume, Output & Power",
         "{Volume:} Ranges 0 (mute) to 6. Adjust in {Settings > Volume}, {Left/Right} on Volume row, hardware {Vol+/Vol-}, or tapping the bar.\n\n{Audio Output:} Both (Loud+Ear), Loudspeaker, Earphone, or Buzzer (device-dependent).\n\n{Keep Screen On:} In {Settings}, keeps the LCD backlight from turning off while the app is in foreground (restored on exit/background)."
     },
     {
-        "5. Settings & Filters",
-        "All preferences live in {Options > Settings}:\n- {Loop Mode:} Cycle {List}, {One}, or {None}.\n- {Shuffle:} When On in {List} loop, plays a random next track without reordering the list.\n- {Sort By:} Filename, Title, Artist, Album (by Track #), Year, Size, Format.\n- {Scroll on Pause:} Scroll long titles while paused.\n- {Show Clock:} Top-right HH:MM clock.\n- {Format Filter:} Toggle extensions.\n- {Themes:} 7 color palettes."
+        "5. Settings, UI & Filters",
+        "All preferences live in {Options > Settings}:\n- {Loop Mode:} Cycle {List}, {One}, or {None}.\n- {Shuffle:} When On in {List} loop, plays a random next track without reordering the list.\n- {Sort By:} Filename, Title, Artist, Album (by Track #), Year, Size, Format.\n- {Scroll on Pause:} Scroll long titles while paused.\n- {Show Clock:} Top-right HH:MM clock.\n- {Format Filter:} Toggle extensions.\n- {UI Engine:} Switch between {Classic} and {Glass}. Frees inactive engine RAM.\n- {BG Cache (Glass):} Caches the dithered backdrop (~150 KB on 240x320) for faster redraws instead of computing pixels every frame; reports allocated & free KB.\n- {Themes:} Separate palettes per UI engine."
     },
     {
         "6. Touchscreen Controls",
@@ -340,6 +397,10 @@ struct AppContext {
     bool scroll_on_pause;
     ScreensaverID screensaver_id;
     int lrc_user_offset_ms;
+
+    UIEngineID ui_engine;
+    ClassicEngineState* classic;
+    GlassEngineState* glass;
 
     VMWCHAR app_dir[260];
     VMWCHAR lib_dir[260];
@@ -374,6 +435,9 @@ struct AppContext {
     VMINT    audio_client_handle;
     bool     midi_type_set_imy;
 
+    VMUINT midi_last_time_ms;
+    int    midi_stall_ticks;
+
     int sel_char_offset;
     int marq_char_offset;
     int scroll_tick_counter;
@@ -388,6 +452,9 @@ struct AppContext {
     int pen_down_x, pen_down_y, pen_last_y;
     bool pen_moved;
 
+    bool glass_bg_cache_enabled;
+    AppUIMode error_return_mode;
+
     char error_title[32];
     char error_line1[64];
     char error_line2[64];
@@ -395,6 +462,63 @@ struct AppContext {
 };
 
 static AppContext g_app;
+
+static int get_active_theme_count() {
+    return (g_app.ui_engine == ENGINE_GLASS) ? GLASS_THEME_COUNT : THEME_COUNT;
+}
+
+static int get_settings_item_count() {
+    return (g_app.ui_engine == ENGINE_GLASS) ? 12 : 11;
+}
+
+static void free_classic_engine() {
+    if (g_app.classic) {
+        vm_free(g_app.classic);
+        g_app.classic = NULL;
+    }
+}
+
+static void free_glass_engine() {
+    if (g_app.glass) {
+        if (g_app.glass->bg_cache) {
+            vm_free(g_app.glass->bg_cache);
+            g_app.glass->bg_cache = NULL;
+        }
+        vm_free(g_app.glass);
+        g_app.glass = NULL;
+    }
+}
+
+static void switch_ui_engine(UIEngineID target) {
+    if (target == ENGINE_GLASS) {
+        free_classic_engine();
+        if (!g_app.glass) {
+            g_app.glass = (GlassEngineState*)vm_calloc((int)sizeof(GlassEngineState));
+            if (!g_app.glass) {
+                // Fallback to classic if out of memory
+                g_app.ui_engine = ENGINE_CLASSIC;
+                g_app.classic = (ClassicEngineState*)vm_calloc((int)sizeof(ClassicEngineState));
+                if (g_app.classic) memcpy(g_app.classic->themes, g_classic_theme_presets, sizeof(g_classic_theme_presets));
+                return;
+            }
+            memcpy(g_app.glass->themes, g_glass_theme_presets, sizeof(g_glass_theme_presets));
+            g_app.glass->cached_theme = -1;
+            if (g_app.layer_hdl >= 0) {
+                g_app.glass->fb = (VMUINT16*)vm_graphic_get_layer_buffer(g_app.layer_hdl);
+            }
+        }
+        g_app.ui_engine = ENGINE_GLASS;
+        if (g_app.cur_theme < 0 || g_app.cur_theme >= GLASS_THEME_COUNT) g_app.cur_theme = 0;
+    } else {
+        free_glass_engine();
+        if (!g_app.classic) {
+            g_app.classic = (ClassicEngineState*)vm_calloc((int)sizeof(ClassicEngineState));
+            if (g_app.classic) memcpy(g_app.classic->themes, g_classic_theme_presets, sizeof(g_classic_theme_presets));
+        }
+        g_app.ui_engine = ENGINE_CLASSIC;
+        if (g_app.cur_theme < 0 || g_app.cur_theme >= THEME_COUNT) g_app.cur_theme = THEME_BASIC_DARK;
+    }
+}
 
 static void refresh_track_library();
 static void sort_track_library();
@@ -1267,7 +1391,7 @@ static void init_screensaver_state() {
     KaraokeState* k = g_app.karaoke; k->ss_frame = 0;
     int sw = g_app.screen_w > 0 ? g_app.screen_w : 240, sh = g_app.screen_h > 0 ? g_app.screen_h : 320;
     for (int i = 0; i < 24; i++) { k->ss_stars[i].x = ss_rand(sw) - sw / 2; k->ss_stars[i].y = ss_rand(sh) - sh / 2; k->ss_stars[i].z = 1 + ss_rand(15); }
-    for (int i = 0; i < 16; i++) k->ss_eq_heights[i] = 4;
+    for (int i = 0; i < 16; i++) { k->ss_eq_heights[i] = 4; k->ss_eq_targets[i] = 4; }
     k->ss_orb_x = sw / 3; k->ss_orb_y = g_app.header_h + 40; k->ss_orb_dx = 2; k->ss_orb_dy = 1;
     for (int i = 0; i < 20; i++) k->ss_rain_y[i] = ss_rand(sh);
     for (int l = 0; l < 4; l++) for (int i = 0; i < SNOW_COUNTS[l]; i++) { k->ss_snow_x[l][i] = ss_rand(sw) << 8; k->ss_snow_y[l][i] = ss_rand(sh) << 8; }
@@ -1388,7 +1512,15 @@ static void update_screensaver_state() {
         for (int i = 0; i < 24; i++) if (--k->ss_stars[i].z <= 0) { k->ss_stars[i].x = ss_rand(sw) - sw / 2; k->ss_stars[i].y = ss_rand(vh) - vh / 2; k->ss_stars[i].z = 16; }
     } else if (g_app.screensaver_id == SS_EQUALIZER) {
         int max_bar = (vh / 2 > 10) ? (vh / 2) : 10;
-        for (int i = 0; i < 16; i++) k->ss_eq_heights[i] = (g_app.play_state == STATE_PLAYING) ? ((k->ss_eq_heights[i] + 4 + ss_rand(max_bar)) / 2) : ((k->ss_eq_heights[i] > 3) ? (k->ss_eq_heights[i] - 2) : 2);
+        bool pick_new_target = (g_app.play_state == STATE_PLAYING) && ((k->ss_frame % 2) == 0);
+        for (int i = 0; i < 16; i++) {
+            if (pick_new_target) {
+                k->ss_eq_targets[i] = 4 + ss_rand(max_bar);
+            } else if (g_app.play_state != STATE_PLAYING) {
+                k->ss_eq_targets[i] = 2;
+            }
+            k->ss_eq_heights[i] = (k->ss_eq_heights[i] + k->ss_eq_targets[i] + 1) / 2;
+        }
     } else if (g_app.screensaver_id == SS_BOUNCING_ORB) {
         int r = 15; k->ss_orb_x += k->ss_orb_dx; k->ss_orb_y += k->ss_orb_dy;
         if (k->ss_orb_x < r) { k->ss_orb_x = r; k->ss_orb_dx = -k->ss_orb_dx; }
@@ -1528,6 +1660,84 @@ static bool file_tags_load(int track_idx) {
     return true;
 }
 
+static VMUINT calc_app_heap_bytes() {
+    VMUINT b = 0;
+    if (g_app.tracks)        b += (VMUINT)(g_app.track_capacity * (int)sizeof(TrackBase));
+    if (g_app.id3_tags)      b += (VMUINT)(g_app.id3_count * (int)sizeof(Id3Tag));
+    if (g_app.karaoke)       b += (VMUINT)sizeof(KaraokeState);
+    if (g_app.folder_viewer) b += (VMUINT)(sizeof(FolderViewerState) + g_app.folder_viewer->entry_cap * (int)sizeof(FolderEntry));
+    if (g_app.reader)        b += (VMUINT)sizeof(TextReaderState);
+    if (g_app.ram_audio_buf) b += g_app.ram_audio_size;
+    if (g_app.classic)       b += (VMUINT)sizeof(ClassicEngineState);
+    if (g_app.glass) {
+        b += (VMUINT)sizeof(GlassEngineState);
+        if (g_app.glass->bg_cache) b += (VMUINT)(g_app.screen_w * g_app.screen_h * 2);
+    }
+    return b;
+}
+
+static VMUINT probe_free_heap_bytes() {
+    VMUINT lo = 0, hi = 1024 * 1024;
+    VMUINT mre_tot = vm_get_mre_total_mem_size();
+    if (mre_tot > 0 && mre_tot < 8192) mre_tot *= 1024;
+    if (mre_tot > 16384 && mre_tot < 16 * 1024 * 1024) hi = mre_tot;
+    while (hi - lo > 1024) {
+        VMUINT mid = lo + (hi - lo) / 2;
+        void* p = vm_malloc((int)mid);
+        if (p) { vm_free(p); lo = mid; }
+        else hi = mid;
+    }
+    return lo;
+}
+
+static bool mem_profiler_load() {
+    reader_unload();
+    g_app.reader = (TextReaderState*)vm_calloc((int)sizeof(TextReaderState));
+    if (!g_app.reader) return false;
+
+    VMUINT total_alloc = calc_app_heap_bytes();
+    VMUINT free_contig = probe_free_heap_bytes();
+    VMUINT tracks_b = g_app.tracks ? (VMUINT)(g_app.track_capacity * (int)sizeof(TrackBase)) : 0;
+    VMUINT id3_b    = g_app.id3_tags ? (VMUINT)(g_app.id3_count * (int)sizeof(Id3Tag)) : 0;
+    VMUINT bg_b     = (g_app.glass && g_app.glass->bg_cache) ? (VMUINT)(g_app.screen_w * g_app.screen_h * 2) : 0;
+    VMUINT eng_b    = g_app.classic ? (VMUINT)sizeof(ClassicEngineState)
+                                    : (g_app.glass ? (VMUINT)sizeof(GlassEngineState) : 0);
+    VMUINT aud_b    = g_app.ram_audio_buf ? g_app.ram_audio_size : 0;
+    VMUINT layer_b  = (VMUINT)(g_app.screen_w * g_app.screen_h * 2);
+
+    vm_graphic_set_font(VM_SMALL_FONT);
+    int max_w = g_app.screen_w - 18; if (max_w < 60) max_w = 60;
+    char raw[768];
+    sprintf(raw,
+        "{App Heap:} %u KB (%u B)\n"
+        "{Free Block:} ~%u KB\n"
+        "{Screen Layer:} %u KB\n\n"
+        "{Breakdown:}\n"
+        "- {Tracks (%d/%d):} %u KB\n"
+        "- {ID3 Cache:} %u KB\n"
+        "- {UI Engine (%s):} %u B\n"
+        "- {Glass BG Cache:} %u KB\n"
+        "- {Audio Buffer:} %u KB\n"
+        "- {This Profiler:} %u KB\n"
+        "- {Static Context:} %u B",
+        (unsigned int)(total_alloc / 1024), (unsigned int)total_alloc,
+        (unsigned int)(free_contig / 1024),
+        (unsigned int)(layer_b / 1024),
+        g_app.track_count, g_app.track_capacity, (unsigned int)(tracks_b / 1024),
+        (unsigned int)(id3_b / 1024),
+        (g_app.ui_engine == ENGINE_GLASS) ? "Glass" : "Classic", (unsigned int)eng_b,
+        (unsigned int)(bg_b / 1024),
+        (unsigned int)(aud_b / 1024),
+        (unsigned int)(sizeof(TextReaderState) / 1024),
+        (unsigned int)sizeof(AppContext));
+
+    VMWCHAR wbody[768];
+    utf8_markup_to_ucs2(raw, wbody, 768, true);
+    g_app.reader->total_lines = wrap_rich_text(wbody, max_w, MAX_HELP_LINES, false,
+                                               &g_app.reader->lines[0][0], TEXT_LINE_STRIDE);
+    return true;
+}
+
 // ============================================================================
 // MODULE 9: Audio Playback Engine & Power Saving Control
 // ============================================================================
@@ -1545,12 +1755,23 @@ static void show_audio_error(const char* title, const char* l1, const char* l2, 
     strncpy(g_app.error_line1, l1, sizeof(g_app.error_line1) - 1); g_app.error_line1[sizeof(g_app.error_line1) - 1] = 0;
     strncpy(g_app.error_line2, l2, sizeof(g_app.error_line2) - 1); g_app.error_line2[sizeof(g_app.error_line2) - 1] = 0;
     strncpy(g_app.error_line3, l3, sizeof(g_app.error_line3) - 1); g_app.error_line3[sizeof(g_app.error_line3) - 1] = 0;
+    g_app.error_return_mode = MODE_TRACKLIST;
     set_ui_mode(MODE_POPUP_ERROR); g_app.play_state = STATE_STOPPED;
+}
+
+static void show_info_popup(AppUIMode return_to, const char* title, const char* l1, const char* l2, const char* l3) {
+    strncpy(g_app.error_title, title, sizeof(g_app.error_title) - 1); g_app.error_title[sizeof(g_app.error_title) - 1] = 0;
+    strncpy(g_app.error_line1, l1, sizeof(g_app.error_line1) - 1); g_app.error_line1[sizeof(g_app.error_line1) - 1] = 0;
+    strncpy(g_app.error_line2, l2, sizeof(g_app.error_line2) - 1); g_app.error_line2[sizeof(g_app.error_line2) - 1] = 0;
+    strncpy(g_app.error_line3, l3, sizeof(g_app.error_line3) - 1); g_app.error_line3[sizeof(g_app.error_line3) - 1] = 0;
+    g_app.error_return_mode = return_to;
+    set_ui_mode(MODE_POPUP_ERROR);
 }
 
 static void stop_playback() {
     if (g_app.play_state != STATE_STOPPED) {
         g_app.play_state = STATE_STOPPED; g_app.current_time_sec = 0; g_app.current_time_ms = 0;
+        g_app.midi_last_time_ms = 0; g_app.midi_stall_ticks = 0;
         if (g_app.midi_handle >= 0) { vm_midi_stop(g_app.midi_handle); g_app.midi_handle = -1; }
         else vm_audio_stop(digital_audio_callback);
     }
@@ -1594,7 +1815,12 @@ static void audio_interrupt_callback(VMINT handle, VMINT result) {
     if (result == VM_AUDIO_RESULT_INTERRUPT) pause_playback(); else if (result == VM_AUDIO_RESULT_INTERRUPT_RESUME) resume_playback();
 }
 static void digital_audio_callback(VMINT result) { if (result == VM_AUDIO_RESULT_END_OF_FILE) handle_track_finished(); }
-static void midi_audio_callback(VMINT handle, VMINT event) { if (g_app.play_state != STATE_STOPPED && (event == VM_STATE_MIDI_STOP || event == VM_AUDIO_RESULT_END_OF_FILE)) handle_track_finished(); }
+static void midi_audio_callback(VMINT handle, VMINT event) {
+    if (g_app.play_state != STATE_STOPPED && (event == VM_STATE_MIDI_STOP || event == VM_AUDIO_RESULT_END_OF_FILE)) {
+        g_app.midi_handle = -1;
+        handle_track_finished();
+    }
+}
 
 static void start_playback(int track_index, VMUINT start_time_ms) {
     if (track_index < 0 || track_index >= g_app.track_count || !g_app.tracks) return;
@@ -1624,16 +1850,19 @@ static void start_playback(int track_index, VMUINT start_time_ms) {
             vm_free(g_app.ram_audio_buf); g_app.ram_audio_buf = NULL; show_audio_error("Header Error", "Missing BEGIN:IMELODY", "Not a valid IMY", ""); return;
         }
 
-        VMINT midi_dur = 0;
-if (t->format == FMT_IMY) {
-#ifdef VM_FORMAT_IMELODY
-            midi_dur = vm_audio_bytes_duration(g_app.ram_audio_buf, g_app.ram_audio_size, VM_FORMAT_IMELODY);
-#endif
+VMINT midi_dur = vm_audio_duration(full_path);
+        if (midi_dur > 0) {
+            g_app.total_duration_sec = (midi_dur > 100000) ? ((VMUINT)midi_dur / 1000) : (VMUINT)midi_dur;
         } else {
-            midi_dur = vm_audio_bytes_duration(g_app.ram_audio_buf, g_app.ram_audio_size, VM_FORMAT_MIDI);
-        }
-        if (midi_dur <= 0) midi_dur = vm_audio_duration(full_path);
-        g_app.total_duration_sec = (midi_dur > 0) ? ((midi_dur > 100000) ? ((VMUINT)midi_dur / 1000) : (VMUINT)midi_dur) : 0;
+            if (t->format == FMT_IMY) {
+#ifdef VM_FORMAT_IMELODY
+                midi_dur = vm_audio_bytes_duration(g_app.ram_audio_buf, g_app.ram_audio_size, VM_FORMAT_IMELODY);
+#endif
+            } else {
+                midi_dur = vm_audio_bytes_duration(g_app.ram_audio_buf, g_app.ram_audio_size, VM_FORMAT_MIDI);
+            }
+            g_app.total_duration_sec = (midi_dur > 0) ? ((midi_dur >= 1000) ? ((VMUINT)midi_dur / 1000) : (VMUINT)midi_dur) : 0;
+        } // Gem
 
 #ifdef VM_FORMAT_IMELODY
         if (t->format == FMT_IMY) { vm_midi_set_type(VM_FORMAT_IMELODY); g_app.midi_type_set_imy = true; }
@@ -1664,6 +1893,8 @@ if (t->format == FMT_IMY) {
             return;
         }
         g_app.midi_handle = ret; vm_set_volume(g_app.volume);
+        g_app.midi_last_time_ms = start_time_ms;
+        g_app.midi_stall_ticks = 0;
         g_app.play_state = STATE_PLAYING; g_app.active_track_idx = track_index;
         g_app.current_time_ms = start_time_ms; g_app.current_time_sec = start_time_ms / 1000; g_app.marq_char_offset = 0;
         return;
@@ -1733,8 +1964,28 @@ static void timer_tick(VMINT tid) {
     if (g_app.play_state == STATE_PLAYING) {
         if (g_app.midi_handle >= 0) {
             VMUINT mtime = 0;
-            if (vm_midi_get_time(g_app.midi_handle, &mtime) == 0) { g_app.current_time_ms = mtime; g_app.current_time_sec = mtime / 1000; }
-            else { g_app.current_time_ms += ENGINE_TIMER_MS; g_app.current_time_sec = g_app.current_time_ms / 1000; }
+            bool got_time = (vm_midi_get_time(g_app.midi_handle, &mtime) == 0);
+            if (got_time) {
+                g_app.current_time_ms = mtime;
+                g_app.current_time_sec = mtime / 1000;
+            } else {
+                g_app.current_time_ms += ENGINE_TIMER_MS;
+                g_app.current_time_sec = g_app.current_time_ms / 1000;
+            }
+
+            bool eof_by_dur = (g_app.total_duration_sec > 0 &&
+                               g_app.current_time_ms >= (g_app.total_duration_sec * 1000 + 350));
+            bool stalled = false;
+            if (got_time && mtime > g_app.midi_last_time_ms) {
+                g_app.midi_last_time_ms = mtime;
+                g_app.midi_stall_ticks = 0;
+            } else if (g_app.midi_last_time_ms > 0) {
+                if (++g_app.midi_stall_ticks >= 30) stalled = true; // ~1.5s frozen/stopped after playback started
+            }
+            if (eof_by_dur || stalled) {
+                handle_track_finished();
+                return;
+            }
         } else {
             VMINT cur = vm_audio_get_time();
             if (cur >= 0) { g_app.current_time_ms = (VMUINT)cur; g_app.current_time_sec = (VMUINT)cur / 1000; }
@@ -1850,10 +2101,10 @@ static int get_active_popup_total_items() {
     switch (g_app.ui_mode) {
         case MODE_MENU:           return MENU_ITEM_COUNT;
         case MODE_MODES_MENU:     return MODES_MENU_ITEM_COUNT;
-        case MODE_SETTINGS_MENU:  return SETTINGS_MENU_ITEM_COUNT;
+        case MODE_SETTINGS_MENU:  return get_settings_item_count();
         case MODE_FOLDER_OPTIONS: return FOLDER_OPT_ITEM_COUNT;
         case MODE_DEVICE_SELECT:  return DEV_PROFILE_COUNT;
-        case MODE_THEME_SELECT:   return THEME_COUNT;
+        case MODE_THEME_SELECT:   return get_active_theme_count();
         case MODE_FORMAT_FILTER:  return 8;
         case MODE_SORT_SELECT:    return SORT_COUNT;
         case MODE_HELP_INDEX:     return HELP_TOPIC_COUNT;
@@ -2021,13 +2272,16 @@ static void render_karaoke_view(const Theme* th) {
         vm_graphic_setcolor((vm_graphic_color*)&th->item_playing); vm_graphic_fill_rect_ex(g_app.layer_hdl, 8, bar_y, fill_w, 5);
     }
 
-    VMWCHAR cur_w[16], tot_w[16], sep1[8], time_line[48], w_st[24];
+    VMWCHAR cur_w[16], tot_w[16], sep1[8], time_line[48];
     format_time_string_sec(g_app.current_time_sec, cur_w); format_time_string_sec(g_app.total_duration_sec, tot_w);
     safe_ascii_to_ucs2(sep1, 8, " / "); vm_wstrcpy(time_line, cur_w); vm_wstrcat(time_line, sep1); vm_wstrcat(time_line, tot_w);
     draw_text(8, bot_y - fh - 3, time_line, th->marquee_text);
 
-    safe_ascii_to_ucs2(w_st, 24, (g_app.play_state == STATE_PLAYING) ? "|<  ||  >|" : "|<  >   >|");
-    draw_text(sw - vm_graphic_get_string_width(w_st) - 8, bot_y - fh - 3, w_st, th->item_playing);
+    if (g_app.ui_engine != ENGINE_GLASS) {
+        VMWCHAR w_st[24];
+        safe_ascii_to_ucs2(w_st, 24, (g_app.play_state == STATE_PLAYING) ? "|<  ||  >|" : "|<  >   >|");
+        draw_text(sw - vm_graphic_get_string_width(w_st) - 8, bot_y - fh - 3, w_st, th->item_playing);
+    }
 }
 
 static void render_folder_viewer(const Theme* th) {
@@ -2084,11 +2338,692 @@ static void render_folder_viewer(const Theme* th) {
     draw_now_playing_dock(th);
 }
 
-static void render_screen() {
+// ============================================================================
+// GLASS UI ENGINE (16-bit RGB565 Alpha-Blended Renderer & Theme System)
+// ============================================================================
+static const VMUINT8 GLASS_BAYER_4X4[4][4] = {
+    {  0,  8,  2, 10 }, { 12,  4, 14,  6 }, {  3, 11,  1,  9 }, { 15,  7, 13,  5 }
+};
+
+static VMUINT16 glass_pack_dither(int r, int g, int b, int x, int y) {
+    int d = (int)GLASS_BAYER_4X4[y & 3][x & 3];
+    r += (d * 8) / 16 - 4; g += (d * 4) / 16 - 2; b += (d * 8) / 16 - 4;
+    if (r < 0) r = 0; else if (r > 255) r = 255;
+    if (g < 0) g = 0; else if (g > 255) g = 255;
+    if (b < 0) b = 0; else if (b > 255) b = 255;
+    return (VMUINT16)VM_COLOR_888_TO_565(r, g, b);
+}
+
+static VMUINT16 glass_blend_565(VMUINT16 dst, VMUINT16 src, int alpha) {
+    if (alpha <= 0) return dst;
+    if (alpha >= 255) return src;
+    int a32 = (alpha + 4) >> 3;
+    if (a32 <= 0) return dst;
+    if (a32 >= 32) return src;
+    int inv = 32 - a32;
+    VMUINT32 rb = (((dst & 0xF81F) * (VMUINT32)inv + (src & 0xF81F) * (VMUINT32)a32) >> 5) & 0xF81F;
+    VMUINT32 g  = (((dst & 0x07E0) * (VMUINT32)inv + (src & 0x07E0) * (VMUINT32)a32) >> 5) & 0x07E0;
+    return (VMUINT16)(rb | g);
+}
+
+static void glass_blend_px(int x, int y, VMUINT16 src565, int alpha) {
+    if (!g_app.glass || !g_app.glass->fb || x < 0 || y < 0 || x >= g_app.screen_w || y >= g_app.screen_h) return;
+    VMUINT16* p = &g_app.glass->fb[y * g_app.screen_w + x];
+    *p = glass_blend_565(*p, src565, alpha);
+}
+
+static void glass_fill_alpha_rect(int x, int y, int w, int h, const VMUINT8 rgb[3], int alpha) {
+    if (!g_app.glass || !g_app.glass->fb || w <= 0 || h <= 0 || alpha <= 0) return;
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = (x + w > g_app.screen_w) ? g_app.screen_w : (x + w);
+    int y1 = (y + h > g_app.screen_h) ? g_app.screen_h : (y + h);
+    VMUINT16 src565 = (VMUINT16)VM_COLOR_888_TO_565(rgb[0], rgb[1], rgb[2]);
+    for (int py = y0; py < y1; py++) {
+        VMUINT16* row = &g_app.glass->fb[py * g_app.screen_w];
+        for (int px = x0; px < x1; px++) row[px] = glass_blend_565(row[px], src565, alpha);
+    }
+}
+
+static void glass_center_hline(int x, int y, int w, const VMUINT8 rgb[3], int max_alpha) {
+    if (!g_app.glass || !g_app.glass->fb || y < 0 || y >= g_app.screen_h || w <= 1 || max_alpha <= 0) return;
+    VMUINT16 src565 = (VMUINT16)VM_COLOR_888_TO_565(rgb[0], rgb[1], rgb[2]);
+    VMUINT16* row = &g_app.glass->fb[y * g_app.screen_w];
+    int half = w / 2; if (half < 1) half = 1;
+    int half_sq = half * half;
+    for (int i = 0; i < w; i++) {
+        int px = x + i; if (px < 0 || px >= g_app.screen_w) continue;
+        int d = i - half;
+        int factor = half_sq - d * d;
+        if (factor > 0) row[px] = glass_blend_565(row[px], src565, (max_alpha * factor) / half_sq);
+    }
+}
+
+static void glass_center_vline(int x, int y, int h, const VMUINT8 rgb[3], int max_alpha) {
+    if (!g_app.glass || !g_app.glass->fb || x < 0 || x >= g_app.screen_w || h <= 1 || max_alpha <= 0) return;
+    VMUINT16 src565 = (VMUINT16)VM_COLOR_888_TO_565(rgb[0], rgb[1], rgb[2]);
+    int half = h / 2; if (half < 1) half = 1;
+    int half_sq = half * half;
+    for (int i = 0; i < h; i++) {
+        int py = y + i; if (py < 0 || py >= g_app.screen_h) continue;
+        int d = i - half;
+        int factor = half_sq - d * d;
+        if (factor > 0) {
+            VMUINT16* p = &g_app.glass->fb[py * g_app.screen_w + x];
+            *p = glass_blend_565(*p, src565, (max_alpha * factor) / half_sq);
+        }
+    }
+}
+
+static void glass_draw_panel(int x, int y, int w, int h, int base_alpha, const GlassTheme* gt) {
+    glass_fill_alpha_rect(x, y, w, h, gt->glass_dark, base_alpha);
+    if (h > 6) {
+        int sheen_h = h / 2;
+        for (int ry = 0; ry < sheen_h; ry++) {
+            glass_fill_alpha_rect(x, y + ry, w, 1, gt->spec_hi, ((sheen_h - ry) * 34) / sheen_h);
+        }
+    }
+    glass_center_hline(x, y, w, gt->spec_hi, 175);
+    glass_center_hline(x, y + h - 1, w, gt->accent, 100);
+    glass_center_vline(x, y, h, gt->spec_hi, 70);
+    glass_center_vline(x + w - 1, y, h, gt->spec_hi, 70);
+}
+
+static void glass_draw_highlight_bar(int x, int y, int w, int h, const GlassTheme* gt) {
+    if (!g_app.glass || !g_app.glass->fb || w <= 2 || h <= 4) return;
+    int half_x = w / 2; if (half_x < 1) half_x = 1;
+    int half_x_sq = half_x * half_x, split_y = h / 2;
+    VMUINT16 c_top = (VMUINT16)VM_COLOR_888_TO_565(gt->sel_top[0], gt->sel_top[1], gt->sel_top[2]);
+    VMUINT16 c_bot = (VMUINT16)VM_COLOR_888_TO_565(gt->sel_bot[0], gt->sel_bot[1], gt->sel_bot[2]);
+
+    for (int ry = 0; ry < h; ry++) {
+        int py = y + ry; if (py < 0 || py >= g_app.screen_h) continue;
+        VMUINT16* row = &g_app.glass->fb[py * g_app.screen_w];
+        VMUINT16 src565 = (ry < split_y) ? c_top : c_bot;
+        int v_alpha = (ry < split_y)
+            ? (95 + ((split_y - ry) * 55) / (split_y > 0 ? split_y : 1))
+            : (72 + ((ry - split_y) * 35) / ((h - split_y) > 0 ? (h - split_y) : 1));
+        for (int rx = 0; rx < w; rx++) {
+            int px = x + rx; if (px < 0 || px >= g_app.screen_w) continue;
+            int dx = rx - half_x;
+            int hx = half_x_sq - (dx * dx * 3) / 4;
+            if (hx > 0) row[px] = glass_blend_565(row[px], src565, (v_alpha * hx) / half_x_sq);
+        }
+    }
+    glass_center_hline(x, y, w, gt->spec_hi, 220);
+    glass_center_hline(x, y + 1, w, gt->spec_hi, 95);
+    glass_center_hline(x, y + h - 1, w, gt->sel_top, 165);
+}
+
+static void glass_render_backdrop_to(VMUINT16* dst, const GlassTheme* gt) {
+    int sw = g_app.screen_w, sh = g_app.screen_h;
+    int denom = (sw + sh - 2); if (denom < 1) denom = 1;
+    int cx = (sw * 5) / 8, cy = (sh * 3) / 7;
+    int max_r2 = (sw * sw + sh * sh) / 5; if (max_r2 < 1) max_r2 = 1;
+
+    for (int y = 0; y < sh; y++) {
+        VMUINT16* row = &dst[y * sw];
+        int dy = y - cy, dy2 = dy * dy;
+        for (int x = 0; x < sw; x++) {
+            int t = ((x + y) * 256) / denom;
+            int r = gt->bg_top[0] + (((int)gt->bg_bot[0] - gt->bg_top[0]) * t) / 256;
+            int g = gt->bg_top[1] + (((int)gt->bg_bot[1] - gt->bg_top[1]) * t) / 256;
+            int b = gt->bg_top[2] + (((int)gt->bg_bot[2] - gt->bg_top[2]) * t) / 256;
+            int dx = x - cx, r2 = dx * dx + dy2;
+            if (r2 < max_r2) {
+                int glow = ((max_r2 - r2) * 32) / max_r2;
+                r += glow / 2; g += glow; b += glow + glow / 3;
+            }
+            row[x] = glass_pack_dither(r, g, b, x, y);
+        }
+    }
+}
+
+static void glass_draw_backdrop(const GlassTheme* gt) {
+    GlassEngineState* gs = g_app.glass;
+    if (!gs || !gs->fb) return;
+    int px_bytes = g_app.screen_w * g_app.screen_h * 2;
+    if (g_app.glass_bg_cache_enabled && gs->bg_cache) {
+        if (gs->cached_theme != g_app.cur_theme) {
+            glass_render_backdrop_to(gs->bg_cache, gt);
+            gs->cached_theme = g_app.cur_theme;
+        }
+        memcpy(gs->fb, gs->bg_cache, (size_t)px_bytes);
+    } else {
+        glass_render_backdrop_to(gs->fb, gt);
+    }
+    glass_center_hline(0, g_app.screen_h / 3, g_app.screen_w, gt->accent, 42);
+    glass_center_hline(0, (g_app.screen_h * 2) / 3, g_app.screen_w, gt->sel_top, 34);
+}
+
+static void toggle_glass_bg_cache() {
+    if (!g_app.glass) return;
+    char l1[64], l2[64];
+    if (!g_app.glass_bg_cache_enabled) {
+        int px_bytes = g_app.screen_w * g_app.screen_h * 2;
+        if (!g_app.glass->bg_cache) g_app.glass->bg_cache = (VMUINT16*)vm_malloc(px_bytes);
+        VMUINT free_kb = probe_free_heap_bytes() / 1024;
+        if (g_app.glass->bg_cache) {
+            g_app.glass_bg_cache_enabled = true;
+            g_app.glass->cached_theme = -1;
+            sprintf(l1, "%u KB allocated.", (unsigned int)(px_bytes / 1024));
+            sprintf(l2, "%u KB free.", (unsigned int)free_kb);
+            show_info_popup(MODE_SETTINGS_MENU, "BG Cache Enabled", l1, l2, "");
+        } else {
+            g_app.glass_bg_cache_enabled = false;
+            sprintf(l1, "Need %u KB.", (unsigned int)(px_bytes / 1024));
+            sprintf(l2, "%u KB free.", (unsigned int)free_kb);
+            show_info_popup(MODE_SETTINGS_MENU, "BG Cache Failed", l1, l2, "Out of heap");
+        }
+    } else {
+        g_app.glass_bg_cache_enabled = false;
+        if (g_app.glass->bg_cache) {
+            vm_free(g_app.glass->bg_cache);
+            g_app.glass->bg_cache = NULL;
+        }
+        g_app.glass->cached_theme = -1;
+        sprintf(l1, "Cache freed.");
+        sprintf(l2, "%u KB free.", (unsigned int)(probe_free_heap_bytes() / 1024));
+        show_info_popup(MODE_SETTINGS_MENU, "BG Cache Disabled", l1, l2, "");
+    }
+}
+
+// Pixel-drawn icons (replacing ASCII symbols in Glass UI)
+enum GlassIconKind {
+    GICON_NOTE = 0, GICON_PLAY, GICON_PAUSE, GICON_FOLDER, GICON_UP,
+    GICON_DRIVE, GICON_CHECK_ON, GICON_CHECK_OFF, GICON_RADIO_ON, GICON_RADIO_OFF,
+    GICON_PREV, GICON_NEXT
+};
+
+static void glass_draw_icon(int cx, int cy, GlassIconKind kind, const GlassTheme* gt, bool hi) {
+    const VMUINT8* fg = hi ? gt->spec_hi : gt->text_norm;
+    const VMUINT8* ac = hi ? gt->sel_top : gt->accent;
+    VMUINT16 fg565 = (VMUINT16)VM_COLOR_888_TO_565(fg[0], fg[1], fg[2]);
+    VMUINT16 ac565 = (VMUINT16)VM_COLOR_888_TO_565(ac[0], ac[1], ac[2]);
+
+    switch (kind) {
+        case GICON_PLAY:
+            for (int i = -4; i <= 4; i++) {
+                int w = 5 - (i < 0 ? -i : i);
+                glass_fill_alpha_rect(cx - 2, cy + i, w, 1, ac, 240);
+            }
+            break;
+        case GICON_PAUSE:
+            glass_fill_alpha_rect(cx - 3, cy - 4, 2, 9, ac, 240);
+            glass_fill_alpha_rect(cx + 1, cy - 4, 2, 9, ac, 240);
+            break;
+        case GICON_NOTE:
+            glass_fill_alpha_rect(cx - 1, cy - 4, 2, 7, fg, 220);
+            glass_fill_alpha_rect(cx - 1, cy - 4, 5, 2, fg, 220);
+            glass_fill_alpha_rect(cx - 4, cy + 1, 4, 3, ac, 230);
+            break;
+        case GICON_FOLDER:
+            glass_fill_alpha_rect(cx - 5, cy - 4, 4, 2, ac, 235);
+            glass_fill_alpha_rect(cx - 5, cy - 2, 10, 7, fg, 200);
+            glass_center_hline(cx - 5, cy - 2, 10, gt->spec_hi, 235);
+            break;
+        case GICON_UP:
+            for (int r = 0; r < 4; r++) glass_fill_alpha_rect(cx - r, cy - 3 + r, r * 2 + 1, 1, ac, 235);
+            glass_fill_alpha_rect(cx - 1, cy + 1, 3, 4, fg, 220);
+            break;
+        case GICON_DRIVE:
+            glass_fill_alpha_rect(cx - 5, cy - 3, 10, 7, fg, 195);
+            glass_fill_alpha_rect(cx + 2, cy + 1, 2, 2, ac, 245);
+            break;
+        case GICON_CHECK_ON:
+            glass_fill_alpha_rect(cx - 5, cy - 5, 11, 11, gt->glass_dark, 180);
+            glass_center_hline(cx - 5, cy - 5, 11, ac, 230);
+            glass_center_hline(cx - 5, cy + 5, 11, ac, 230);
+            glass_fill_alpha_rect(cx - 3, cy - 3, 7, 7, ac, 230);
+            break;
+        case GICON_CHECK_OFF:
+            glass_fill_alpha_rect(cx - 5, cy - 5, 11, 11, gt->glass_dark, 140);
+            glass_center_hline(cx - 5, cy - 5, 11, fg, 160);
+            glass_center_hline(cx - 5, cy + 5, 11, fg, 160);
+            break;
+        case GICON_RADIO_ON:
+            for (int dy = -4; dy <= 4; dy++) for (int dx = -4; dx <= 4; dx++)
+                if (dx * dx + dy * dy <= 16) glass_blend_px(cx + dx, cy + dy, ac565, (dx * dx + dy * dy <= 4) ? 245 : 110);
+            break;
+        case GICON_RADIO_OFF:
+            for (int dy = -4; dy <= 4; dy++) for (int dx = -4; dx <= 4; dx++) {
+                int d2 = dx * dx + dy * dy;
+                if (d2 >= 10 && d2 <= 16) glass_blend_px(cx + dx, cy + dy, fg565, 160);
+            }
+            break;
+        case GICON_PREV:
+            glass_fill_alpha_rect(cx - 4, cy - 4, 2, 9, ac, 235);
+            for (int i = -4; i <= 4; i++) { int w = 5 - (i < 0 ? -i : i); glass_fill_alpha_rect(cx + 3 - w, cy + i, w, 1, fg, 235); }
+            break;
+        case GICON_NEXT:
+            glass_fill_alpha_rect(cx + 3, cy - 4, 2, 9, ac, 235);
+            for (int i = -4; i <= 4; i++) { int w = 5 - (i < 0 ? -i : i); glass_fill_alpha_rect(cx - 3, cy + i, w, 1, fg, 235); }
+            break;
+    }
+}
+
+static vm_graphic_color glass_col(const VMUINT8 rgb[3]) { return make_color(rgb[0], rgb[1], rgb[2]); }
+
+static void glass_draw_dock(const GlassTheme* gt) {
+    if (g_app.play_state == STATE_STOPPED) return;
+    int sw = g_app.screen_w, sh = g_app.screen_h, fh = g_app.font_h;
+    int my = sh - g_app.footer_h - g_app.marquee_h;
+    glass_draw_panel(0, my, sw, g_app.marquee_h, 145, gt);
+
+    if (g_app.total_duration_sec > 0) {
+        int fw = (int)((g_app.current_time_sec * (VMUINT)(sw - 8)) / g_app.total_duration_sec);
+        if (fw > sw - 8) fw = sw - 8;
+        glass_fill_alpha_rect(4, my + 1, fw, 2, gt->sel_top, 210);
+    }
+
+    VMWCHAR cur_w[16], tot_w[16], sep1[8], l1[64], wl[24];
+    format_time_string_sec(g_app.current_time_sec, cur_w); format_time_string_sec(g_app.total_duration_sec, tot_w);
+    safe_ascii_to_ucs2(sep1, 8, " / "); vm_wstrcpy(l1, cur_w); vm_wstrcat(l1, sep1); vm_wstrcat(l1, tot_w);
+    draw_text(6, my + 3, l1, glass_col(gt->text_norm));
+
+    const char* ltag = (g_app.loop_mode == LOOP_LIST && g_app.shuffle_mode) ? "Shuf" : LOOP_NAMES[g_app.loop_mode];
+    char lt[24]; sprintf(lt, "V%d [%s]", g_app.volume, ltag);
+    safe_ascii_to_ucs2(wl, 24, lt);
+    draw_text(sw - vm_graphic_get_string_width(wl) - 6, my + 3, wl, glass_col(gt->text_playing));
+
+    if (g_app.active_track_idx >= 0 && g_app.active_track_idx < g_app.track_count) {
+        int l2y = my + fh + 3;
+        glass_draw_icon(11, l2y + fh / 2, (g_app.play_state == STATE_PLAYING) ? GICON_PLAY : GICON_PAUSE, gt, true);
+        int mw = sw - 26;
+        VMWCHAR mn[128]; get_track_display_name(g_app.active_track_idx, mn, 128);
+        int fl = vm_wstrlen(mn), fw = vm_graphic_get_string_width(mn);
+        if (fw <= mw) draw_text(20, l2y, mn, glass_col(gt->text_playing));
+        else { int off = g_app.marq_char_offset % (fl + 5); draw_text_truncated(20, l2y, (off < fl) ? (mn + off) : mn, mw, glass_col(gt->text_playing)); }
+    }
+}
+
+static void render_screen_glass() {
+    if (!g_app.glass) return;
+    g_app.glass->fb = (VMUINT16*)vm_graphic_get_layer_buffer(g_app.layer_hdl);
+    if (!g_app.glass->fb) return;
+
     vm_graphic_active_layer(g_app.layer_hdl);
     vm_graphic_set_font(VM_SMALL_FONT);
 
-    const Theme* th = &g_themes[g_app.cur_theme];
+    const GlassTheme* gt = &g_app.glass->themes[g_app.cur_theme % GLASS_THEME_COUNT];
+    int sw = g_app.screen_w, sh = g_app.screen_h, fh = g_app.font_h;
+    vm_graphic_color c_norm = glass_col(gt->text_norm), c_muted = glass_col(gt->text_muted);
+    vm_graphic_color c_play = glass_col(gt->text_playing), c_hi = make_color(255, 255, 255);
+
+    // 1. 16-bit Dithered Diagonal Gradient Backdrop
+    glass_draw_backdrop(gt);
+
+    // 2. Glassy Header
+    glass_draw_panel(0, 0, sw, g_app.header_h, 135, gt);
+    char title_buf[64];
+    const char* header_title = "ABookPlayer";
+    switch (g_app.ui_mode) {
+        case MODE_TRACKLIST:
+            sprintf(title_buf, g_app.id3_mode ? "ID3 (%d/%d)" : "Tracks (%d/%d)",
+                    g_app.track_count > 0 ? g_app.selected_track + 1 : 0, g_app.track_count);
+            header_title = title_buf; break;
+        case MODE_MENU:               header_title = "ABookPlayer"; break;
+        case MODE_MODES_MENU:         header_title = "Modes"; break;
+        case MODE_SETTINGS_MENU:      header_title = "Settings"; break;
+        case MODE_FOLDER_VIEWER:      header_title = "Play from Folder"; break;
+        case MODE_FOLDER_OPTIONS:     header_title = "Folder Options"; break;
+        case MODE_VOLUME_SELECT:      header_title = "Volume"; break;
+        case MODE_DEVICE_SELECT:      header_title = "Audio Output"; break;
+        case MODE_TIME_PICKER:        header_title = "Jump to Timestamp"; break;
+        case MODE_FORMAT_FILTER:      header_title = "Audio Formats"; break;
+        case MODE_SORT_SELECT:        header_title = "Sort Tracks"; break;
+        case MODE_THEME_SELECT:       header_title = "Glass Themes"; break;
+        case MODE_KARAOKE:            header_title = "Karaoke Mode"; break;
+        case MODE_HELP_INDEX:         header_title = "Help Topics"; break;
+        case MODE_HELP_READER:        header_title = g_app.reader ? g_help_articles[g_app.reader->topic_idx].title : "Help"; break;
+        case MODE_FILE_TAGS:          header_title = "This File's Tags"; break;
+        case MODE_MEM_PROFILER: header_title = "Memory Profiler"; break;
+        case MODE_POPUP_CONFIRM_EXIT: header_title = "Exit"; break;
+        case MODE_POPUP_ABOUT:        header_title = "About"; break;
+        case MODE_POPUP_ERROR:        header_title = g_app.error_title; break;
+    }
+
+    int header_text_y = (g_app.header_h - fh) / 2, right_used_w = 6;
+    if (g_app.numeric_len > 0) {
+        char jb[32]; sprintf(jb, "#%s_", g_app.numeric_buf);
+        VMWCHAR wj[32]; safe_ascii_to_ucs2(wj, 32, jb);
+        int jw = vm_graphic_get_string_width(wj);
+        glass_fill_alpha_rect(sw - jw - 10, 2, jw + 6, g_app.header_h - 4, gt->sel_bot, 175);
+        draw_text(sw - jw - 7, header_text_y, wj, c_hi);
+        right_used_w = jw + 14;
+    } else {
+        if (g_app.show_clock) {
+            vm_time_t sys_t;
+            if (vm_get_time(&sys_t) == 0) {
+                char cb[16]; sprintf(cb, "%02d:%02d", sys_t.hour, sys_t.min);
+                VMWCHAR wc[16]; safe_ascii_to_ucs2(wc, 16, cb);
+                int cw = vm_graphic_get_string_width(wc);
+                draw_text(sw - cw - 6, header_text_y, wc, c_hi);
+                right_used_w += cw + 6;
+            }
+        }
+        if (g_app.ui_mode == MODE_TRACKLIST && sw >= 128) {
+            VMWCHAR wi[12]; safe_ascii_to_ucs2(wi, 12, "ID3");
+            int iw = vm_graphic_get_string_width(wi), bx = sw - right_used_w - iw - 10;
+            glass_fill_alpha_rect(bx, 2, iw + 8, g_app.header_h - 4, g_app.id3_mode ? gt->sel_bot : gt->glass_dark, g_app.id3_mode ? 185 : 95);
+            glass_center_hline(bx, 2, iw + 8, gt->spec_hi, g_app.id3_mode ? 220 : 120);
+            glass_center_hline(bx, g_app.header_h - 3, iw + 8, gt->accent, g_app.id3_mode ? 190 : 80);
+            draw_text(bx + 4, header_text_y, wi, g_app.id3_mode ? c_hi : c_muted);
+            right_used_w += iw + 14;
+        }
+    }
+
+    if ((g_app.ui_mode == MODE_FOLDER_VIEWER || g_app.ui_mode == MODE_FOLDER_OPTIONS) && g_app.folder_viewer) {
+        if (g_app.folder_viewer->at_drive_list) draw_ascii_truncated(6, header_text_y, "Select Drive:", sw - right_used_w - 8, c_hi);
+        else draw_text_truncated(6, header_text_y, g_app.folder_viewer->cur_path, sw - right_used_w - 8, c_hi);
+    } else {
+        draw_ascii_truncated(6, header_text_y, header_title, sw - right_used_w - 8, c_hi);
+    }
+
+    // 3. Main Body
+    if (g_app.ui_mode == MODE_KARAOKE && g_app.karaoke) {
+        // Reuse screensaver & lyric layout using GlassTheme colors
+        Theme ktheme;
+        ktheme.bg = make_color(gt->bg_top[0], gt->bg_top[1], gt->bg_top[2]);
+        ktheme.header_text = c_hi;
+        ktheme.item_text = c_norm;
+        ktheme.item_playing = c_play;
+        ktheme.item_selected_bg = glass_col(gt->sel_bot);
+        ktheme.item_selected_text = c_hi;
+        ktheme.marquee_text = c_muted;
+        ktheme.popup_border = glass_col(gt->accent);
+        render_karaoke_view(&ktheme);
+        int bot_y = sh - g_app.footer_h;
+        glass_draw_icon(sw - 48, bot_y - fh / 2 - 3, GICON_PREV, gt, true);
+        glass_draw_icon(sw - 30, bot_y - fh / 2 - 3, (g_app.play_state == STATE_PLAYING) ? GICON_PAUSE : GICON_PLAY, gt, true);
+        glass_draw_icon(sw - 12, bot_y - fh / 2 - 3, GICON_NEXT, gt, true);
+    } else if ((g_app.ui_mode == MODE_FOLDER_VIEWER || g_app.ui_mode == MODE_FOLDER_OPTIONS) && g_app.folder_viewer) {
+        FolderViewerState* fv = g_app.folder_viewer;
+        int bottom_reserved = g_app.footer_h + (g_app.play_state != STATE_STOPPED ? g_app.marquee_h : 0);
+        int body_h = sh - g_app.header_h - bottom_reserved;
+        if (body_h > 0 && fv->entries) {
+            glass_fill_alpha_rect(2, g_app.header_h + 1, sw - 4, body_h - 2, gt->glass_dark, 65);
+            int item_h = fh + 4; if (item_h <= 0) item_h = 18;
+            int vis = body_h / item_h; if (vis < 1) vis = 1;
+            int max_s = fv->entry_count - vis; if (max_s < 0) max_s = 0;
+            if (fv->scroll > max_s) fv->scroll = max_s; if (fv->scroll < 0) fv->scroll = 0;
+
+            for (int i = 0; i < vis; i++) {
+                int idx = fv->scroll + i; if (idx >= fv->entry_count) break;
+                int iy = g_app.header_h + i * item_h; if (iy + item_h > g_app.header_h + body_h) break;
+                const FolderEntry* e = &fv->entries[idx];
+                bool is_sel = (idx == fv->cursor);
+                if (is_sel) glass_draw_highlight_bar(3, iy, sw - 11, item_h, gt);
+                else if (i > 0) glass_center_hline(10, iy, sw - 20, gt->spec_hi, 65);
+
+                GlassIconKind ik = GICON_NOTE;
+                if (e->type == FENT_SUBDIR) ik = GICON_FOLDER;
+                else if (e->type == FENT_UP) ik = GICON_UP;
+                else if (e->type == FENT_DRIVE) ik = GICON_DRIVE;
+                else if (e->type == FENT_THIS || e->type == FENT_LRC_AUTO) ik = GICON_CHECK_ON;
+                else if (e->type == FENT_LRC_NONE) ik = GICON_CHECK_OFF;
+                glass_draw_icon(13, iy + item_h / 2, ik, gt, is_sel);
+
+                vm_graphic_color rc = is_sel ? c_hi : ((e->type == FENT_FILE && !fv->lrc_mode) ? c_muted :
+                    ((e->type == FENT_THIS || e->type == FENT_LRC_AUTO || e->type == FENT_LRC_NONE) ? c_play : c_norm));
+                int nx = 24, nw = (sw - 10) - nx;
+                int fl = vm_wstrlen((VMWSTR)e->name), fw = vm_graphic_get_string_width((VMWSTR)e->name);
+                if (is_sel && fw > nw) { int off = g_app.sel_char_offset % (fl + 5); draw_text_truncated(nx, iy + 2, (off < fl) ? (e->name + off) : e->name, nw, rc); }
+                else draw_text_truncated(nx, iy + 2, e->name, nw, rc);
+            }
+            if (fv->entry_count > vis && vis > 0) {
+                int sb_x = sw - 5, sb_y = g_app.header_h + 3, sb_h = body_h - 6;
+                glass_center_vline(sb_x, sb_y, sb_h, gt->spec_hi, 60);
+                int th_h = (vis * sb_h) / fv->entry_count; if (th_h < 8) th_h = 8;
+                int ty = sb_y + (max_s > 0 ? (fv->scroll * (sb_h - th_h)) / max_s : 0);
+                glass_fill_alpha_rect(sb_x - 1, ty, 3, th_h, gt->sel_top, 185);
+            }
+        }
+        glass_draw_dock(gt);
+    } else if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS || g_app.ui_mode == MODE_MEM_PROFILER) && g_app.reader) {
+        int body_top = g_app.header_h + 4, body_bot = sh - g_app.footer_h - 4;
+        glass_fill_alpha_rect(3, body_top - 2, sw - 6, body_bot - body_top + 4, gt->glass_dark, 95);
+        int line_h = fh + 3; if (line_h < 14) line_h = 14;
+        int vis = (body_bot - body_top > 0) ? ((body_bot - body_top) / line_h) : 1; if (vis < 1) vis = 1;
+        int max_s = g_app.reader->total_lines - vis; if (max_s < 0) max_s = 0;
+        if (g_app.reader->scroll_line > max_s) g_app.reader->scroll_line = max_s;
+        if (g_app.reader->scroll_line < 0) g_app.reader->scroll_line = 0;
+        for (int i = 0; i < vis; i++) {
+            int idx = g_app.reader->scroll_line + i; if (idx >= g_app.reader->total_lines) break;
+            if (g_app.reader->lines[idx][0]) draw_styled_ucs2_line(6, body_top + i * line_h, g_app.reader->lines[idx], c_norm, c_play);
+        }
+        if (g_app.reader->total_lines > vis) {
+            int sb_x = sw - 5, sb_y = body_top, sb_h = body_bot - body_top;
+            glass_center_vline(sb_x, sb_y, sb_h, gt->spec_hi, 60);
+            int th_h = (vis * sb_h) / g_app.reader->total_lines; if (th_h < 8) th_h = 8;
+            int ty = sb_y + (max_s > 0 ? (g_app.reader->scroll_line * (sb_h - th_h)) / max_s : 0);
+            glass_fill_alpha_rect(sb_x - 1, ty, 3, th_h, gt->sel_top, 185);
+        }
+    } else {
+        int bottom_reserved = g_app.footer_h + (g_app.play_state != STATE_STOPPED ? g_app.marquee_h : 0);
+        int body_h = sh - g_app.header_h - bottom_reserved;
+        if (body_h > 0 && g_app.tracks) {
+            glass_fill_alpha_rect(2, g_app.header_h + 1, sw - 4, body_h - 2, gt->glass_dark, 65);
+            int item_h = fh + 4; if (item_h <= 0) item_h = 18;
+            int vis = body_h / item_h;
+            for (int i = 0; i < vis; i++) {
+                int idx = g_app.scroll_offset + i; if (idx >= g_app.track_count) break;
+                int iy = g_app.header_h + i * item_h; if (iy + item_h > g_app.header_h + body_h) break;
+                bool is_sel = (idx == g_app.selected_track);
+                bool is_play = (g_app.play_state != STATE_STOPPED && idx == g_app.active_track_idx);
+                if (is_sel) glass_draw_highlight_bar(3, iy, sw - 11, item_h, gt);
+                else if (i > 0) glass_center_hline(10, iy, sw - 20, gt->spec_hi, 65);
+
+                GlassIconKind ik = is_play ? ((g_app.play_state == STATE_PLAYING) ? GICON_PLAY : GICON_PAUSE) : GICON_NOTE;
+                glass_draw_icon(13, iy + item_h / 2, ik, gt, is_sel || is_play);
+
+                char num_buf[12]; sprintf(num_buf, "%d.", idx + 1);
+                VMWCHAR wnum[12]; safe_ascii_to_ucs2(wnum, 12, num_buf);
+                int num_w = vm_graphic_get_string_width(wnum);
+                vm_graphic_color rc = is_play ? (is_sel ? c_hi : c_play) : (is_sel ? c_hi : c_norm);
+                draw_text(22, iy + 2, wnum, is_sel ? c_hi : c_muted);
+
+                int nx = 25 + num_w, nw = (sw - 10) - nx;
+                VMWCHAR dn[128]; get_track_display_name(idx, dn, 128);
+                int fl = vm_wstrlen(dn), fw = vm_graphic_get_string_width(dn);
+                if (is_sel && fw > nw) { int off = g_app.sel_char_offset % (fl + 5); draw_text_truncated(nx, iy + 2, (off < fl) ? (dn + off) : dn, nw, rc); }
+                else draw_text_truncated(nx, iy + 2, dn, nw, rc);
+            }
+            if (g_app.track_count > vis && vis > 0) {
+                int sb_x = sw - 5, sb_y = g_app.header_h + 3, sb_h = body_h - 6;
+                glass_center_vline(sb_x, sb_y, sb_h, gt->spec_hi, 60);
+                int th_h = (vis * sb_h) / g_app.track_count; if (th_h < 8) th_h = 8;
+                int max_s = g_app.track_count - vis;
+                int ty = sb_y + (max_s > 0 ? (g_app.scroll_offset * (sb_h - th_h)) / max_s : 0);
+                glass_fill_alpha_rect(sb_x - 1, ty, 3, th_h, gt->sel_top, 185);
+            }
+        }
+        glass_draw_dock(gt);
+    }
+
+    // 4. Translucent Glass Popups (Dimmed Background + Smoked Glass Panel)
+    int popup_total = get_active_popup_total_items();
+    if (popup_total > 0 || g_app.ui_mode == MODE_VOLUME_SELECT || g_app.ui_mode == MODE_TIME_PICKER ||
+        g_app.ui_mode == MODE_POPUP_CONFIRM_EXIT || g_app.ui_mode == MODE_POPUP_ABOUT || g_app.ui_mode == MODE_POPUP_ERROR) {
+        glass_fill_alpha_rect(0, 0, sw, sh - g_app.footer_h, gt->glass_dark, 125);
+    }
+
+    if (popup_total > 0) {
+        bool has_t = active_popup_has_title();
+        PopupListGeom g = calc_popup_list_geom(popup_total, has_t);
+        adjust_popup_scroll(popup_total, g.visible_count);
+        glass_draw_panel(g.px, g.py, g.pw, g.ph, 175, gt);
+
+        const char* pt = (g_app.ui_mode == MODE_MODES_MENU) ? "Modes:" :
+                         (g_app.ui_mode == MODE_SETTINGS_MENU) ? "Settings:" :
+                         (g_app.ui_mode == MODE_FOLDER_OPTIONS) ? "Folder Options:" :
+                         (g_app.ui_mode == MODE_DEVICE_SELECT) ? "Select Output Device:" :
+                         (g_app.ui_mode == MODE_THEME_SELECT) ? "Glass Themes:" :
+                         (g_app.ui_mode == MODE_FORMAT_FILTER) ? "Supported Formats:" :
+                         (g_app.ui_mode == MODE_SORT_SELECT) ? "Sort Tracks By:" :
+                         (g_app.ui_mode == MODE_HELP_INDEX) ? "Help Topics:" : NULL;
+        if (pt && g.title_h > 0) {
+            draw_ascii_truncated(g.px + 8, g.py + 5, pt, g.pw - 16, glass_col(gt->sel_top));
+            glass_center_hline(g.px + 3, g.py + g.title_h + 1, g.pw - 6, gt->spec_hi, 125);
+        }
+
+        const char* fn[] = { "MP3", "MIDI", "IMY (iMelody)", "AAC", "AMR (Voice)", "AWB (AMR-WB)", "VM (VoiceMemo)", "WAV" };
+        VMUINT8 mk[] = { FMT_MP3, FMT_MIDI, FMT_IMY, FMT_AAC, FMT_AMR, FMT_AWB, FMT_VM, FMT_WAV };
+
+        for (int i = 0; i < g.visible_count; i++) {
+            int idx = g_app.menu_scroll + i; if (idx >= popup_total) break;
+            int iy = g.py + (has_t ? g.title_h : 0) + 6 + i * g.row_h;
+            bool sel = (idx == g_app.menu_cursor);
+            if (sel) glass_draw_highlight_bar(g.px + 3, iy - 1, g.pw - 12, g.row_h, gt);
+            else if (i > 0) glass_center_hline(g.px + 10, iy - 1, g.pw - 24, gt->spec_hi, 55);
+
+            vm_graphic_color col = sel ? c_hi : c_norm;
+            int tx = g.px + 8, tw = g.pw - 18;
+            char ln[64];
+
+            if (g_app.ui_mode == MODE_MENU) {
+                const char* items[MENU_ITEM_COUNT] = {
+                    g_app.play_state == STATE_PLAYING ? "Pause" : "Play",
+                    "Jump Timestamp", "File Tags", "Modes >", "Settings >", "Help", "About"
+                };
+                draw_ascii_truncated(tx, iy + 1, items[idx], tw, col);
+            } else if (g_app.ui_mode == MODE_MODES_MENU) {
+                char ii[32]; sprintf(ii, "ID3 Tags: %s", g_app.id3_mode ? "On" : "Off");
+               const char* items[MODES_MENU_ITEM_COUNT] = { "Karaoke Mode", ii, "Play from Folder", "Memory Profiler" };
+                draw_ascii_truncated(tx, iy + 1, items[idx], tw, col);
+            } else if (g_app.ui_mode == MODE_SETTINGS_MENU) {
+                char vi[32], li[32], shi[32], si[32], ki[32], pi[32], ci[32], bgc[24];
+                sprintf(vi,  "Volume: %d/6", g_app.volume);
+                sprintf(li,  "Loop Mode: %s", LOOP_NAMES[g_app.loop_mode]);
+                sprintf(shi, "Shuffle: %s", g_app.shuffle_mode ? "On" : "Off");
+                sprintf(si,  "Sort By: %s", SORT_SHORT_NAMES[g_app.sort_mode]);
+                sprintf(ki,  "Keep Screen On: %s", g_app.keep_screen_on ? "On" : "Off");
+                sprintf(pi,  "Scroll on Pause: %s", g_app.scroll_on_pause ? "On" : "Off");
+                sprintf(ci,  "Show Clock: %s", g_app.show_clock ? "On" : "Off");
+                sprintf(bgc, "BG Cache: %s", g_app.glass_bg_cache_enabled ? "On" : "Off");
+             const char* items[12] = { // 
+                 vi, "Audio Output", li, shi, si, ki, pi, ci, "Format Filter", "UI Engine: Glass", bgc, "Themes"
+             };
+                draw_ascii_truncated(tx, iy + 1, items[idx], tw, col);
+            } else if (g_app.ui_mode == MODE_FOLDER_OPTIONS) {
+                const char* items[FOLDER_OPT_ITEM_COUNT] = { "Open", "Choose", "Choose with all subfolders", "Cancel" };
+                draw_ascii_truncated(tx, iy + 1, items[idx], tw, col);
+            } else if (g_app.ui_mode == MODE_DEVICE_SELECT) {
+                glass_draw_icon(g.px + 14, iy + g.row_h / 2 - 1, (idx == (int)g_app.cur_device) ? GICON_RADIO_ON : GICON_RADIO_OFF, gt, sel);
+                draw_ascii_truncated(g.px + 25, iy + 1, DEVICE_PROFILE_NAMES[idx], g.pw - 35, col);
+            } else if (g_app.ui_mode == MODE_THEME_SELECT) {
+                glass_draw_icon(g.px + 14, iy + g.row_h / 2 - 1, (idx == g_app.cur_theme) ? GICON_RADIO_ON : GICON_RADIO_OFF, gt, sel);
+                draw_ascii_truncated(g.px + 25, iy + 1, g_app.glass->themes[idx].name, g.pw - 35, col);
+            } else if (g_app.ui_mode == MODE_FORMAT_FILTER) {
+                glass_draw_icon(g.px + 14, iy + g.row_h / 2 - 1, (g_app.enabled_formats & mk[idx]) ? GICON_CHECK_ON : GICON_CHECK_OFF, gt, sel);
+                draw_ascii_truncated(g.px + 25, iy + 1, fn[idx], g.pw - 35, col);
+            } else if (g_app.ui_mode == MODE_SORT_SELECT) {
+                glass_draw_icon(g.px + 14, iy + g.row_h / 2 - 1, (idx == (int)g_app.sort_mode) ? GICON_RADIO_ON : GICON_RADIO_OFF, gt, sel);
+                draw_ascii_truncated(g.px + 25, iy + 1, SORT_NAMES[idx], g.pw - 35, col);
+            } else if (g_app.ui_mode == MODE_HELP_INDEX) {
+                draw_ascii_truncated(tx, iy + 1, g_help_articles[idx].title, tw, col);
+            }
+        }
+        if (popup_total > g.visible_count && g.visible_count > 0) {
+            int sb_x = g.px + g.pw - 6, sb_y = g.py + (has_t ? g.title_h : 0) + 6, sb_h = g.visible_count * g.row_h;
+            glass_center_vline(sb_x, sb_y, sb_h, gt->spec_hi, 65);
+            int th_h = (g.visible_count * sb_h) / popup_total; if (th_h < 6) th_h = 6;
+            int max_s = popup_total - g.visible_count;
+            int ty = sb_y + (max_s > 0 ? (g_app.menu_scroll * (sb_h - th_h)) / max_s : 0);
+            glass_fill_alpha_rect(sb_x - 1, ty, 3, th_h, gt->sel_top, 185);
+        }
+    } else if (g_app.ui_mode == MODE_VOLUME_SELECT) {
+        int pw = sw - 24, ph = fh * 3 + 38, px = 12, py = (sh - g_app.footer_h - ph) / 2; if (py < 4) py = 4;
+        glass_draw_panel(px, py, pw, ph, 185, gt);
+        char vl[32]; sprintf(vl, "Volume Level: %d / 6", g_app.volume);
+        draw_ascii(px + 10, py + 8, vl, glass_col(gt->sel_top));
+        VMWCHAR w_m[2] = { '-', 0 }, w_p[2] = { '+', 0 };
+        int mw = vm_graphic_get_string_width(w_m), gap = 3, seg_w = ((pw - 56) - 5 * gap) / 6; if (seg_w < 4) seg_w = 4;
+        int total_w = 6 * seg_w + 5 * gap, bar_x = px + (pw - total_w) / 2, bar_h = fh + 2, bar_y = py + fh + 16, sym_y = bar_y + (bar_h - fh) / 2;
+        draw_text(bar_x - mw - 8, sym_y, w_m, c_hi); draw_text(bar_x + total_w + 8, sym_y, w_p, c_hi);
+        for (int s = 0; s < 6; s++) {
+            int sx = bar_x + s * (seg_w + gap);
+            if (s < g_app.volume) glass_draw_highlight_bar(sx, bar_y, seg_w, bar_h, gt);
+            else { glass_fill_alpha_rect(sx, bar_y, seg_w, bar_h, gt->glass_dark, 110); glass_center_hline(sx, bar_y, seg_w, gt->spec_hi, 85); }
+        }
+        draw_ascii_truncated(px + 10, py + fh * 2 + 24, "Tap bar, Left/Right or 0-6", pw - 20, c_norm);
+    } else if (g_app.ui_mode == MODE_TIME_PICKER) {
+        int pw = sw - 20, ph = fh * 5 + 32, px = 10, py = (sh - g_app.footer_h - ph) / 2; if (py < 4) py = 4;
+        glass_draw_panel(px, py, pw, ph, 185, gt);
+        draw_ascii(px + 8, py + 6, "Enter Timestamp:", glass_col(gt->sel_top));
+        VMWCHAR w_z[2] = { '0', 0 }, w_c[2] = { ':', 0 };
+        int dw = vm_graphic_get_string_width(w_z); if (dw <= 0) dw = 8;
+        int cw = vm_graphic_get_string_width(w_c); if (cw <= 0) cw = 5;
+        int cell_w = dw + 8, cx = px + (pw - (6 * cell_w + 2 * (cw + 8))) / 2;
+        int uy = py + fh + 10, dy = uy + fh + 4, vy = dy + fh + 6;
+        for (int i = 0; i < 6; i++) {
+            if (i == 2 || i == 4) { draw_ascii(cx + 4, dy, ":", c_hi); cx += cw + 8; }
+            char ds[2] = { (char)('0' + g_app.time_digits[i]), 0 };
+            bool sel = (i == g_app.time_cursor);
+            for (int r = 0; r < 4; r++) {
+                glass_fill_alpha_rect(cx + cell_w / 2 - r, uy + fh / 2 - 2 + r, r * 2 + 1, 1, sel ? gt->sel_top : gt->text_muted, 220);
+                glass_fill_alpha_rect(cx + cell_w / 2 - r, vy + fh / 2 + 2 - r, r * 2 + 1, 1, sel ? gt->sel_top : gt->text_muted, 220);
+            }
+            if (sel) glass_draw_highlight_bar(cx, dy - 2, cell_w, fh + 4, gt);
+            draw_ascii(cx + 4, dy, ds, sel ? c_hi : c_norm);
+            cx += cell_w;
+        }
+        draw_ascii_truncated(px + 8, vy + fh + 6, "Tap ^ / v or digits", pw - 16, c_norm);
+    } else if (g_app.ui_mode == MODE_POPUP_CONFIRM_EXIT) {
+        int pw = sw - 40, ph = fh * 2 + 20, px = (sw - pw) / 2, py = (sh - ph) / 2;
+        glass_draw_panel(px, py, pw, ph, 190, gt);
+        draw_ascii_truncated(px + 14, py + (ph - fh) / 2, "Exit ABookPlayer?", pw - 28, c_hi);
+    } else if (g_app.ui_mode == MODE_POPUP_ABOUT) {
+        const char* av = "Made with Gemini 4 Hydrogen. Ver. 1.3";
+        VMWCHAR wa[64]; safe_ascii_to_ucs2(wa, 64, av);
+        int pw = sw - 20; bool one = (vm_graphic_get_string_width(wa) <= pw - 24);
+        int ph = fh * (one ? 3 : 4) + 26, px = 10, py = (sh - ph) / 2;
+        glass_draw_panel(px, py, pw, ph, 190, gt);
+        draw_ascii_truncated(px + 12, py + 10, "http://stacorp.mw.lt", pw - 24, c_play);
+        if (one) draw_ascii(px + 12, py + 14 + fh, av, c_norm);
+        else { draw_ascii_truncated(px + 12, py + 14 + fh, "Made with Gemini 4 Hydrogen.", pw - 24, c_norm); draw_ascii_truncated(px + 12, py + 16 + fh * 2, "Ver. 1.3", pw - 24, c_norm); }
+    } else if (g_app.ui_mode == MODE_POPUP_ERROR) {
+        int pw = sw - 20, ph = fh * 5 + 32, px = 10, py = (sh - ph) / 2;
+        glass_draw_panel(px, py, pw, ph, 195, gt);
+        draw_ascii_truncated(px + 10, py + 6, g_app.error_title, pw - 20, glass_col(gt->sel_top));
+        draw_ascii_truncated(px + 10, py + 8 + fh, g_app.error_line1, pw - 20, c_norm);
+        draw_ascii_truncated(px + 10, py + 10 + fh * 2, g_app.error_line2, pw - 20, c_norm);
+        draw_ascii_truncated(px + 10, py + 12 + fh * 3, g_app.error_line3, pw - 20, c_norm);
+        draw_ascii_truncated(px + 10, py + 16 + fh * 4, "[Press OK/RSK or Tap]", pw - 20, c_hi);
+    }
+
+    // 5. Glassy Softkey Footer
+    int fy = sh - g_app.footer_h;
+    glass_draw_panel(0, fy, sw, g_app.footer_h, 150, gt);
+    const char *lsk = "Options", *rsk = "Exit";
+    if (g_app.ui_mode == MODE_MENU || g_app.ui_mode == MODE_MODES_MENU || g_app.ui_mode == MODE_SETTINGS_MENU ||
+        g_app.ui_mode == MODE_FOLDER_OPTIONS || g_app.ui_mode == MODE_DEVICE_SELECT || g_app.ui_mode == MODE_SORT_SELECT ||
+        g_app.ui_mode == MODE_HELP_INDEX) { lsk = "Select"; rsk = "Back"; }
+    else if (g_app.ui_mode == MODE_FOLDER_VIEWER) {
+        lsk = (g_app.folder_viewer && g_app.folder_viewer->lrc_mode) ? "Select" : "Options"; rsk = "Back";
+    }
+    else if (g_app.ui_mode == MODE_HELP_READER) { lsk = "Topics"; rsk = "Back"; }
+    else if (g_app.ui_mode == MODE_FILE_TAGS || g_app.ui_mode == MODE_MEM_PROFILER) { lsk = ""; rsk = "Close"; }
+    else if (g_app.ui_mode == MODE_VOLUME_SELECT) { lsk = "OK"; rsk = "Back"; }
+    else if (g_app.ui_mode == MODE_KARAOKE) { lsk = "Pick LRC"; rsk = "Back"; }
+    else if (g_app.ui_mode == MODE_TIME_PICKER) { lsk = "Jump"; rsk = "Cancel"; }
+    else if (g_app.ui_mode == MODE_FORMAT_FILTER || g_app.ui_mode == MODE_THEME_SELECT) { lsk = "Toggle"; rsk = "Done"; }
+    else if (g_app.ui_mode == MODE_POPUP_CONFIRM_EXIT) { lsk = "Yes"; rsk = "No"; }
+    else if (g_app.ui_mode == MODE_POPUP_ABOUT) { lsk = ""; rsk = "Close"; }
+    else if (g_app.ui_mode == MODE_POPUP_ERROR) { lsk = ""; rsk = "OK"; }
+
+    int sy = fy + (g_app.footer_h - fh) / 2;
+    if (lsk[0]) draw_ascii(10, sy, lsk, c_hi);
+    if (rsk[0]) { VMWCHAR wr[32]; safe_ascii_to_ucs2(wr, 32, rsk); draw_text(sw - vm_graphic_get_string_width(wr) - 10, sy, wr, c_hi); }
+
+    VMINT h = g_app.layer_hdl;
+    vm_graphic_flush_layer(&h, 1);
+}
+
+static void render_screen_classic() {
+    vm_graphic_active_layer(g_app.layer_hdl);
+    vm_graphic_set_font(VM_SMALL_FONT);
+
+    const Theme* th = g_app.classic ? &g_app.classic->themes[g_app.cur_theme % THEME_COUNT] : &g_classic_theme_presets[g_app.cur_theme % THEME_COUNT];
     int sw = g_app.screen_w, sh = g_app.screen_h, fh = g_app.font_h;
 
     vm_graphic_setcolor((vm_graphic_color*)&th->bg); vm_graphic_fill_rect_ex(g_app.layer_hdl, 0, 0, sw, sh);
@@ -2117,9 +3052,10 @@ static void render_screen() {
         case MODE_HELP_INDEX:         header_title = "Help Topics"; break;
         case MODE_HELP_READER:        header_title = g_app.reader ? g_help_articles[g_app.reader->topic_idx].title : "Help"; break;
         case MODE_FILE_TAGS:          header_title = "This File's Tags"; break;
+        case MODE_MEM_PROFILER: header_title = "Memory Profiler"; break;
         case MODE_POPUP_CONFIRM_EXIT: header_title = "Exit"; break;
         case MODE_POPUP_ABOUT:        header_title = "About"; break;
-        case MODE_POPUP_ERROR:        header_title = "Audio Notice"; break;
+        case MODE_POPUP_ERROR:        header_title = g_app.error_title; break;
     }
 
     int header_text_y = (g_app.header_h - fh) / 2, right_used_w = 6;
@@ -2173,7 +3109,7 @@ static void render_screen() {
         render_karaoke_view(th);
     } else if ((g_app.ui_mode == MODE_FOLDER_VIEWER || g_app.ui_mode == MODE_FOLDER_OPTIONS) && g_app.folder_viewer) {
         render_folder_viewer(th);
-    } else if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS) && g_app.reader) {
+    } else if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS || g_app.ui_mode == MODE_MEM_PROFILER) && g_app.reader) {
         int body_top = g_app.header_h + 4, body_bot = sh - g_app.footer_h - 4;
         int line_h = fh + 3; if (line_h < 14) line_h = 14;
         int vis = (body_bot - body_top > 0) ? ((body_bot - body_top) / line_h) : 1; if (vis < 1) vis = 1;
@@ -2260,7 +3196,7 @@ static void render_screen() {
         adjust_popup_scroll(MODES_MENU_ITEM_COUNT, g.visible_count);
         draw_popup_list_frame_and_sb(&g, "Modes:", th);
         char ii[32]; sprintf(ii, "ID3 Tags: %s", g_app.id3_mode ? "On" : "Off");
-        const char* items[MODES_MENU_ITEM_COUNT] = { "Karaoke Mode", ii, "Play from Folder" };
+        const char* items[MODES_MENU_ITEM_COUNT] = { "Karaoke Mode", ii, "Play from Folder", "Memory Profiler" };
         for (int i = 0; i < g.visible_count; i++) {
             int idx = g_app.menu_scroll + i; if (idx >= MODES_MENU_ITEM_COUNT) break;
             int iy = g.py + g.title_h + 6 + i * g.row_h;
@@ -2270,8 +3206,8 @@ static void render_screen() {
             } else draw_ascii_truncated(g.px + 8, iy + 1, items[idx], g.pw - 18, th->item_text);
         }
     } else if (g_app.ui_mode == MODE_SETTINGS_MENU) {
-        PopupListGeom g = calc_popup_list_geom(SETTINGS_MENU_ITEM_COUNT, true);
-        adjust_popup_scroll(SETTINGS_MENU_ITEM_COUNT, g.visible_count);
+        PopupListGeom g = calc_popup_list_geom(get_settings_item_count(), true);
+        adjust_popup_scroll(get_settings_item_count(), g.visible_count);
         draw_popup_list_frame_and_sb(&g, "Settings:", th);
         char vi[32], li[32], shi[32], si[32], ki[32], pi[32], ci[32];
         sprintf(vi,  "Volume: %d/6", g_app.volume);
@@ -2281,11 +3217,11 @@ static void render_screen() {
         sprintf(ki,  "Keep Screen On: %s", g_app.keep_screen_on ? "On" : "Off");
         sprintf(pi,  "Scroll on Pause: %s", g_app.scroll_on_pause ? "On" : "Off");
         sprintf(ci,  "Show Clock: %s", g_app.show_clock ? "On" : "Off");
-        const char* items[SETTINGS_MENU_ITEM_COUNT] = {
-            vi, "Audio Output", li, shi, si, ki, pi, ci, "Format Filter", "Themes"
+        const char* items[11] = {
+            vi, "Audio Output", li, shi, si, ki, pi, ci, "Format Filter", "UI Engine: Classic", "Themes"
         };
         for (int i = 0; i < g.visible_count; i++) {
-            int idx = g_app.menu_scroll + i; if (idx >= SETTINGS_MENU_ITEM_COUNT) break;
+            int idx = g_app.menu_scroll + i; if (idx >= get_settings_item_count()) break;
             int iy = g.py + g.title_h + 6 + i * g.row_h;
             if (idx == g_app.menu_cursor) {
                 vm_graphic_setcolor((vm_graphic_color*)&th->item_selected_bg); vm_graphic_fill_rect_ex(g_app.layer_hdl, g.px + 4, iy - 1, g.pw - 12, g.row_h);
@@ -2344,7 +3280,7 @@ static void render_screen() {
             if (idx == g_app.menu_cursor) { vm_graphic_setcolor((vm_graphic_color*)&th->item_selected_bg); vm_graphic_fill_rect_ex(g_app.layer_hdl, g.px + 4, iy - 1, g.pw - 12, g.row_h); }
             char ln[64];
             if (g_app.ui_mode == MODE_DEVICE_SELECT) { sprintf(ln, "%s %s", (idx == (int)g_app.cur_device ? "*" : " "), DEVICE_PROFILE_NAMES[idx]); draw_ascii_truncated(g.px + 8, iy + 1, ln, g.pw - 18, col); }
-            else if (g_app.ui_mode == MODE_THEME_SELECT) { sprintf(ln, "%s %s", (idx == g_app.cur_theme ? "*" : " "), g_themes[idx].name); draw_ascii_truncated(g.px + 8, iy + 1, ln, g.pw - 18, col); }
+            else if (g_app.ui_mode == MODE_THEME_SELECT) { sprintf(ln, "%s %s", (idx == g_app.cur_theme ? "*" : " "), (g_app.classic ? g_app.classic->themes[idx].name : g_classic_theme_presets[idx].name)); draw_ascii_truncated(g.px + 8, iy + 1, ln, g.pw - 18, col); }
             else if (g_app.ui_mode == MODE_FORMAT_FILTER) { sprintf(ln, "[%c] %s", (g_app.enabled_formats & mk[idx]) ? 'X' : ' ', fn[idx]); draw_ascii_truncated(g.px + 8, iy + 1, ln, g.pw - 18, col); }
             else if (g_app.ui_mode == MODE_SORT_SELECT) { sprintf(ln, "%s %s", (idx == (int)g_app.sort_mode ? "*" : " "), SORT_NAMES[idx]); draw_ascii_truncated(g.px + 8, iy + 1, ln, g.pw - 18, col); }
             else if (g_app.ui_mode == MODE_HELP_INDEX) draw_ascii_truncated(g.px + 8, iy + 1, g_help_articles[idx].title, g.pw - 18, col);
@@ -2376,7 +3312,7 @@ static void render_screen() {
         vm_graphic_setcolor((vm_graphic_color*)&th->popup_border); vm_graphic_rect_ex(g_app.layer_hdl, px, py, pw, ph);
         draw_ascii_truncated(px + 14, py + (ph - fh) / 2, "Exit ABookPlayer?", pw - 28, th->item_text);
     } else if (g_app.ui_mode == MODE_POPUP_ABOUT) {
-        const char* av = "Made with Gemini 4 Hydrogen. Ver. 1.2";
+        const char* av = "Made with Gemini 4 Hydrogen. Ver. 1.3";
         VMWCHAR wa[64]; safe_ascii_to_ucs2(wa, 64, av);
         int pw = sw - 20; bool one = (vm_graphic_get_string_width(wa) <= pw - 24);
         int ph = fh * (one ? 3 : 4) + 26, px = 10, py = (sh - ph) / 2;
@@ -2384,7 +3320,7 @@ static void render_screen() {
         vm_graphic_setcolor((vm_graphic_color*)&th->popup_border); vm_graphic_rect_ex(g_app.layer_hdl, px, py, pw, ph);
         draw_ascii_truncated(px + 12, py + 10, "http://stacorp.mw.lt", pw - 24, th->item_playing);
         if (one) draw_ascii(px + 12, py + 14 + fh, av, th->item_text);
-        else { draw_ascii_truncated(px + 12, py + 14 + fh, "Made with Gemini 4 Hydrogen.", pw - 24, th->item_text); draw_ascii_truncated(px + 12, py + 16 + fh * 2, "Ver. 1.2", pw - 24, th->item_text); }
+        else { draw_ascii_truncated(px + 12, py + 14 + fh, "Made with Gemini 4 Hydrogen.", pw - 24, th->item_text); draw_ascii_truncated(px + 12, py + 16 + fh * 2, "Ver. 1.3", pw - 24, th->item_text); }
     } else if (g_app.ui_mode == MODE_POPUP_ERROR) {
         int pw = sw - 20, ph = fh * 5 + 32, px = 10, py = (sh - ph) / 2;
         vm_graphic_setcolor((vm_graphic_color*)&th->popup_bg); vm_graphic_fill_rect_ex(g_app.layer_hdl, px, py, pw, ph);
@@ -2409,7 +3345,7 @@ static void render_screen() {
         rsk = "Back";
     }
     else if (g_app.ui_mode == MODE_HELP_READER) { lsk = "Topics"; rsk = "Back"; }
-    else if (g_app.ui_mode == MODE_FILE_TAGS) { lsk = ""; rsk = "Close"; }
+    else if (g_app.ui_mode == MODE_FILE_TAGS || g_app.ui_mode == MODE_MEM_PROFILER) { lsk = ""; rsk = "Close"; }
     else if (g_app.ui_mode == MODE_VOLUME_SELECT) { lsk = "OK"; rsk = "Back"; }
     else if (g_app.ui_mode == MODE_KARAOKE) { lsk = "Pick LRC"; rsk = "Back"; }
     else if (g_app.ui_mode == MODE_TIME_PICKER) { lsk = "Jump"; rsk = "Cancel"; }
@@ -2426,10 +3362,15 @@ static void render_screen() {
     vm_graphic_flush_layer(&h, 1);
 }
 
+static void render_screen() {
+    if (g_app.ui_engine == ENGINE_GLASS && g_app.glass) render_screen_glass();
+    else render_screen_classic();
+}
+
 static void trigger_repaint() { render_screen(); }
 
 static void set_ui_mode_with_cursor(AppUIMode mode, int cursor) {
-    if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS) &&
+    if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS || g_app.ui_mode == MODE_MEM_PROFILER) &&
         mode != MODE_HELP_READER && mode != MODE_FILE_TAGS) {
         reader_unload();
     }
@@ -2465,9 +3406,12 @@ static void handle_key_event(VMINT event, VMINT keycode) {
         else if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_CLEAR || keycode == VM_KEY_BACK) set_ui_mode(MODE_TRACKLIST);
         return;
     }
-    if (g_app.ui_mode == MODE_POPUP_ABOUT || g_app.ui_mode == MODE_POPUP_ERROR) {
+if (g_app.ui_mode == MODE_POPUP_ABOUT || g_app.ui_mode == MODE_POPUP_ERROR) {
         if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_OK || keycode == VM_KEY_CLEAR ||
-            keycode == VM_KEY_LEFT_SOFTKEY || keycode == VM_KEY_BACK) set_ui_mode(MODE_TRACKLIST);
+            keycode == VM_KEY_LEFT_SOFTKEY || keycode == VM_KEY_BACK) {
+            AppUIMode ret = (g_app.ui_mode == MODE_POPUP_ERROR) ? g_app.error_return_mode : MODE_TRACKLIST;
+            set_ui_mode_with_cursor(ret, (ret == MODE_SETTINGS_MENU) ? 10 : 0);
+        }
         return;
     }
     if (g_app.ui_mode == MODE_VOLUME_SELECT) {
@@ -2490,7 +3434,7 @@ static void handle_key_event(VMINT event, VMINT keycode) {
         } else if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_BACK || keycode == VM_KEY_CLEAR) { set_ui_mode_with_cursor(MODE_MENU, 5); return; }
         trigger_repaint(); return;
     }
-    if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS) && g_app.reader) {
+    if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS || g_app.ui_mode == MODE_MEM_PROFILER) && g_app.reader) {
         int lh = g_app.font_h + 3; if (lh < 14) lh = 14;
         int vis = (g_app.screen_h - g_app.header_h - g_app.footer_h - 8) / lh; if (vis < 1) vis = 1;
         int max_s = g_app.reader->total_lines - vis; if (max_s < 0) max_s = 0;
@@ -2500,6 +3444,7 @@ static void handle_key_event(VMINT event, VMINT keycode) {
         else if (keycode == VM_KEY_RIGHT || keycode == VM_KEY_POUND) { g_app.reader->scroll_line += vis; if (g_app.reader->scroll_line > max_s) g_app.reader->scroll_line = max_s; }
         else if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_LEFT_SOFTKEY || keycode == VM_KEY_OK || keycode == VM_KEY_BACK || keycode == VM_KEY_CLEAR) {
             if (g_app.ui_mode == MODE_HELP_READER) set_ui_mode_with_cursor(MODE_HELP_INDEX, g_app.reader->topic_idx);
+            else if (g_app.ui_mode == MODE_MEM_PROFILER) set_ui_mode_with_cursor(MODE_MODES_MENU, 3);
             else set_ui_mode(MODE_TRACKLIST);
             return;
         }
@@ -2540,7 +3485,7 @@ static void handle_key_event(VMINT event, VMINT keycode) {
             if (g_app.menu_cursor == 0) { folder_viewer_open_selected(); g_app.sel_char_offset = 0; set_ui_mode(MODE_FOLDER_VIEWER); }
             else if (g_app.menu_cursor == 1) folder_viewer_choose_selected(false);
             else if (g_app.menu_cursor == 2) folder_viewer_choose_selected(true);
-            else set_ui_mode(MODE_FOLDER_VIEWER);
+            else set_ui_mode(MODE_TRACKLIST);
             return;
         } else if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_BACK || keycode == VM_KEY_CLEAR) {
             set_ui_mode(MODE_FOLDER_VIEWER); return;
@@ -2608,8 +3553,9 @@ static void handle_key_event(VMINT event, VMINT keycode) {
         trigger_repaint(); return;
     }
     if (g_app.ui_mode == MODE_THEME_SELECT) {
-        if (keycode == VM_KEY_UP) g_app.menu_cursor = (g_app.menu_cursor + THEME_COUNT - 1) % THEME_COUNT;
-        else if (keycode == VM_KEY_DOWN) g_app.menu_cursor = (g_app.menu_cursor + 1) % THEME_COUNT;
+        int tc = get_active_theme_count();
+        if (keycode == VM_KEY_UP) g_app.menu_cursor = (g_app.menu_cursor + tc - 1) % tc;
+        else if (keycode == VM_KEY_DOWN) g_app.menu_cursor = (g_app.menu_cursor + 1) % tc;
         else if (keycode == VM_KEY_OK || keycode == VM_KEY_LEFT_SOFTKEY) g_app.cur_theme = g_app.menu_cursor;
         else if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_BACK) { set_ui_mode_with_cursor(g_app.return_mode, g_app.return_cursor); return; }
         trigger_repaint(); return;
@@ -2659,6 +3605,10 @@ static void handle_key_event(VMINT event, VMINT keycode) {
                     if (folder_viewer_load(false)) set_ui_mode(MODE_FOLDER_VIEWER);
                     else show_audio_error("Memory Error", "Cannot open Folder", "", "");
                     return;
+                case 3:
+                   if (mem_profiler_load()) set_ui_mode(MODE_MEM_PROFILER);
+                   else show_audio_error("Memory Error", "Cannot open Profiler", "", "");
+                   return;
             }
         } else if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_BACK || keycode == VM_KEY_CLEAR) {
             set_ui_mode_with_cursor(MODE_MENU, 3); return;
@@ -2666,8 +3616,9 @@ static void handle_key_event(VMINT event, VMINT keycode) {
         trigger_repaint(); return;
     }
     if (g_app.ui_mode == MODE_SETTINGS_MENU) {
-        if (keycode == VM_KEY_UP) g_app.menu_cursor = (g_app.menu_cursor + SETTINGS_MENU_ITEM_COUNT - 1) % SETTINGS_MENU_ITEM_COUNT;
-        else if (keycode == VM_KEY_DOWN) g_app.menu_cursor = (g_app.menu_cursor + 1) % SETTINGS_MENU_ITEM_COUNT;
+        int sc = get_settings_item_count();
+        if (keycode == VM_KEY_UP) g_app.menu_cursor = (g_app.menu_cursor + sc - 1) % sc;
+        else if (keycode == VM_KEY_DOWN) g_app.menu_cursor = (g_app.menu_cursor + 1) % sc;
         else if (keycode == VM_KEY_LEFT || keycode == VM_KEY_RIGHT) {
             if (g_app.menu_cursor == 0) apply_live_volume(g_app.volume + (keycode == VM_KEY_RIGHT ? 1 : -1));
             else if (g_app.menu_cursor == 2) g_app.loop_mode = (LoopMode)((g_app.loop_mode + (keycode == VM_KEY_RIGHT ? 1 : LOOP_COUNT - 1)) % LOOP_COUNT);
@@ -2675,6 +3626,8 @@ static void handle_key_event(VMINT event, VMINT keycode) {
             else if (g_app.menu_cursor == 5) { g_app.keep_screen_on = !g_app.keep_screen_on; apply_power_saving_mode(); }
             else if (g_app.menu_cursor == 6) g_app.scroll_on_pause = !g_app.scroll_on_pause;
             else if (g_app.menu_cursor == 7) g_app.show_clock = !g_app.show_clock;
+            else if (g_app.menu_cursor == 9) switch_ui_engine(g_app.ui_engine == ENGINE_CLASSIC ? ENGINE_GLASS : ENGINE_CLASSIC);
+            else if (g_app.ui_engine == ENGINE_GLASS && g_app.menu_cursor == 10) { toggle_glass_bg_cache(); return; }
         } else if (keycode == VM_KEY_OK || keycode == VM_KEY_LEFT_SOFTKEY) {
             switch (g_app.menu_cursor) {
                 case 0: g_app.return_mode = MODE_SETTINGS_MENU; g_app.return_cursor = 0; set_ui_mode(MODE_VOLUME_SELECT); return;
@@ -2686,7 +3639,14 @@ static void handle_key_event(VMINT event, VMINT keycode) {
                 case 6: g_app.scroll_on_pause = !g_app.scroll_on_pause; break;
                 case 7: g_app.show_clock = !g_app.show_clock; break;
                 case 8: g_app.return_mode = MODE_SETTINGS_MENU; g_app.return_cursor = 8; set_ui_mode(MODE_FORMAT_FILTER); return;
-                case 9: g_app.return_mode = MODE_SETTINGS_MENU; g_app.return_cursor = 9; set_ui_mode_with_cursor(MODE_THEME_SELECT, g_app.cur_theme); return;
+                case 9: switch_ui_engine(g_app.ui_engine == ENGINE_CLASSIC ? ENGINE_GLASS : ENGINE_CLASSIC); break;
+                case 10:
+                    if (g_app.ui_engine == ENGINE_GLASS) { toggle_glass_bg_cache(); return; }
+                    g_app.return_mode = MODE_SETTINGS_MENU; g_app.return_cursor = 10;
+                    set_ui_mode_with_cursor(MODE_THEME_SELECT, g_app.cur_theme); return;
+                case 11:
+                    g_app.return_mode = MODE_SETTINGS_MENU; g_app.return_cursor = 11;
+                    set_ui_mode_with_cursor(MODE_THEME_SELECT, g_app.cur_theme); return;
             }
         } else if (keycode == VM_KEY_RIGHT_SOFTKEY || keycode == VM_KEY_BACK || keycode == VM_KEY_CLEAR) {
             set_ui_mode_with_cursor(MODE_MENU, 4); return;
@@ -2773,7 +3733,11 @@ static bool handle_dock_tap(VMINT x, VMINT y) {
 static void handle_pen_tap_released(VMINT x, VMINT y) {
     int sw = g_app.screen_w, sh = g_app.screen_h, fh = g_app.font_h;
     if (y >= sh - g_app.footer_h) { handle_key_event(VM_KEY_EVENT_DOWN, (x < sw / 2) ? VM_KEY_LEFT_SOFTKEY : VM_KEY_RIGHT_SOFTKEY); return; }
-    if (g_app.ui_mode == MODE_POPUP_ABOUT || g_app.ui_mode == MODE_POPUP_ERROR) { set_ui_mode(MODE_TRACKLIST); return; }
+    if (g_app.ui_mode == MODE_POPUP_ABOUT || g_app.ui_mode == MODE_POPUP_ERROR) {
+        AppUIMode ret = (g_app.ui_mode == MODE_POPUP_ERROR) ? g_app.error_return_mode : MODE_TRACKLIST;
+        set_ui_mode_with_cursor(ret, (ret == MODE_SETTINGS_MENU) ? 10 : 0);
+        return;
+    }
     if (g_app.ui_mode == MODE_POPUP_CONFIRM_EXIT) return;
 
     if (g_app.ui_mode == MODE_VOLUME_SELECT) {
@@ -2828,7 +3792,7 @@ static void handle_pen_tap_released(VMINT x, VMINT y) {
         return;
     }
 
-    if (g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS) {
+    if (g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS || g_app.ui_mode == MODE_MEM_PROFILER) {
         int top = g_app.header_h + 4, bot = sh - g_app.footer_h - 4;
         if (y >= top && y < bot) handle_key_event(VM_KEY_EVENT_DOWN, (y < (top + bot) / 2) ? VM_KEY_STAR : VM_KEY_POUND);
         return;
@@ -2924,7 +3888,7 @@ static void handle_pen_event(VMINT event, VMINT x, VMINT y) {
                     int max_s = fv->entry_count - vis; if (max_s < 0) max_s = 0;
                     fv->scroll += rows; if (fv->scroll < 0) fv->scroll = 0; if (fv->scroll > max_s) fv->scroll = max_s;
                     trigger_repaint();
-                } else if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS) && g_app.reader) {
+                } else if ((g_app.ui_mode == MODE_HELP_READER || g_app.ui_mode == MODE_FILE_TAGS) && g_app.reader || g_app.ui_mode == MODE_MEM_PROFILER) {
                     int lh = g_app.font_h + 3; if (lh < 14) lh = 14;
                     int vis = (g_app.screen_h - g_app.header_h - g_app.footer_h - 8) / lh; if (vis < 1) vis = 1;
                     int max_s = g_app.reader->total_lines - vis; if (max_s < 0) max_s = 0;
@@ -3001,6 +3965,7 @@ static void handle_sysevt(VMINT message, VMINT param) {
 
             g_app.layer_hdl = vm_graphic_create_layer(0, 0, g_app.screen_w, g_app.screen_h, VM_NO_TRANS_COLOR);
             vm_graphic_active_layer(g_app.layer_hdl);
+            switch_ui_engine(ENGINE_CLASSIC); // or ENGINE_GLASS to boot directly into Glass UI
 
             apply_power_saving_mode();
             refresh_track_library();
@@ -3010,6 +3975,9 @@ static void handle_sysevt(VMINT message, VMINT param) {
         }
         case VM_MSG_ACTIVE:
             vm_graphic_active_layer(g_app.layer_hdl);
+            if (g_app.glass && g_app.layer_hdl >= 0) {
+                g_app.glass->fb = (VMUINT16*)vm_graphic_get_layer_buffer(g_app.layer_hdl);
+            }
             apply_power_saving_mode();
             trigger_repaint();
             break;
@@ -3027,6 +3995,8 @@ static void handle_sysevt(VMINT message, VMINT param) {
             folder_viewer_unload();
             reader_unload();
             tracks_unload();
+            free_classic_engine();
+            free_glass_engine();
             if (g_app.audio_client_handle > 0) { vm_audio_clear_interrupt_callback(g_app.audio_client_handle); g_app.audio_client_handle = 0; }
             if (g_app.engine_timer != 0) vm_delete_timer(g_app.engine_timer);
             if (g_app.numeric_timer != 0) vm_delete_timer_ex(g_app.numeric_timer);
